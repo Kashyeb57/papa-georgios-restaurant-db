@@ -1,12 +1,48 @@
 # Papa Georgios Restaurant Database
 
-A MySQL database for a fictional pizza and sushi restaurant, Papa Georgios. I designed it from a written business case: an ERD in Crow's Foot notation, normalized to 3NF, and a SQL script that builds it and enforces the restaurant's rules.
+![CI — schema + 61 business-rule tests](https://github.com/Kashyeb57/papa-georgios-restaurant-db/actions/workflows/ci.yml/badge.svg)
 
-This was my final project for CS 488 (Database Systems) at Jacksonville State University, Fall 2026.
+A MySQL database for a fictional pizza and sushi restaurant, Papa Georgios. I designed it from a written business case: an ERD in Crow's Foot notation, normalized to 3NF, and a SQL script that builds it and enforces the restaurant's rules — promotions, certified-dish staffing, reporting chains, price history, PG Card loyalty points and low-stock alerts, all enforced by the database itself, not by application code.
+
+This was my final project for CS 488 (Database Systems) at Jacksonville State University, Fall 2026. After the course I extended it into a live, one-command demo (dashboard, 3D floor plan, seeded data, CI) without changing the graded schema or tests.
+
+![Blender flythrough of the demo restaurant](demo/flythrough.gif)
+
+*[Watch the full flythrough](demo/flythrough.webm) · [Interactive 3D floor plan](demo/3d/index.html) (open in a browser)*
 
 ![Papa Georgios ERD](erd/papa_georgios_erd.png)
 
-## What it covers
+## System architecture
+
+![System architecture: MySQL core, demo views, dashboard, 3D and CI](docs/architecture.png)
+
+The graded core (`sql/Papa_Georgios.sql` + `tests/business_rule_tests.sql`) is unchanged. Everything in `demo/` + `dashboard/` is a portfolio extension on top of it. All demo data is fictional.
+
+## Quick start — live demo
+
+**Option A — one command (Docker):**
+
+```powershell
+docker compose up --build
+```
+
+- Dashboard: http://localhost:8501 · SQL browser (Adminer): http://localhost:8080 (server `db`, user `root`, password `demo_only` — local demo only)
+- Stop with `docker compose down`; reset data with `docker compose down -v`
+
+**Option B — your own MySQL 8.0+ (no Docker):**
+
+```powershell
+Get-Content sql\Papa_Georgios.sql | mysql -u root -p
+Get-Content demo\views.sql       | mysql -u root -p
+Get-Content demo\seed_demo.sql   | mysql -u root -p
+streamlit run dashboard\app.py
+```
+
+Full walkthrough, including a live trigger demo (expired-cert rejection, low-stock alert): [`demo/DEMO.md`](demo/DEMO.md). Local MySQL verification script: `demo\run_local_verify.ps1` (rebuilds schema + views + seed, runs all 61 tests, reseeds).
+
+![Dashboard preview (fallback mode, no database needed)](demo/dashboard-fallback.png)
+
+## What the database covers
 
 The design has 36 tables and 39 foreign keys, grouped into these areas (the colors match the ERD):
 
@@ -31,35 +67,28 @@ Keys and CHECK constraints handle the simple rules. The rest are handled by 32 t
 - **Inventory:** when stock drops below its reorder threshold, a trigger opens a low-stock alert, and it resolves after restocking.
 - **History:** foreign keys block deletes instead of cascading, so orders, payments and preparation records can't disappear by accident.
 
+## Tests
+
+`tests/business_rule_tests.sql` holds **61 accept/reject cases** for the rules above — **61/61 PASS**, verified locally on MySQL and re-run by GitHub Actions on every push ([CI workflow](.github/workflows/ci.yml)). The test file inserts its own sample data, so run it against a test server:
+
+```powershell
+mysql -u root -p -t < tests/business_rule_tests.sql
+```
+
 ## Repository layout
 
 ```
 sql/Papa_Georgios.sql              the full build script (tables, keys, checks, triggers, procedure)
+tests/business_rule_tests.sql      61 accept/reject tests for the rules above
 erd/Papa_Georgios_ERD.mwb          MySQL Workbench model
 erd/papa_georgios_erd.png          the ERD as an image
 docs/Restaurant_Fact_Sheet.xlsx    business facts, rules, cardinalities and the 3NF review
-tests/business_rule_tests.sql      61 accept/reject tests for the rules above
+docs/architecture.html             architecture diagram source (regen: python demo/capture_assets.py)
+demo/                              portfolio extension: seed, views, dashboard guide, 3D, Blender, OBS script
+dashboard/                         Streamlit KPI dashboard (reads demo views; labelled fallback without a DB)
+docker-compose.yml                 one-command demo: MySQL + Adminer + dashboard (localhost only)
+.github/workflows/ci.yml           schema build + 61 tests on every push / PR
 ```
-
-## How to run it
-
-You need MySQL 8.0 or later, and a user that can create schemas, triggers and routines.
-
-1. Run `sql/Papa_Georgios.sql` on a server that doesn't already have a `pg_restaurant` schema. In MySQL Workbench, open the file and press Ctrl+Shift+Enter, or from a terminal:
-
-   ```
-   mysql -u root -p < sql/Papa_Georgios.sql
-   ```
-
-2. Optional: run the tests. They add sample data to `pg_restaurant` and print a PASS/FAIL table, so use a test server.
-
-   ```
-   mysql -u root -p -t < tests/business_rule_tests.sql
-   ```
-
-   The last table should show 61 passed out of 61.
-
-To open the diagram, use File > Open Model in MySQL Workbench and choose `erd/Papa_Georgios_ERD.mwb`.
 
 ## Design notes
 
@@ -70,4 +99,6 @@ To open the diagram, use File > Open Model in MySQL Workbench and choose `erd/Pa
 
 ## Author
 
-Joyeb Kashyeb, Computer Science and Mathematics, Jacksonville State University
+Joyeb Kashyeb, Computer Science and Mathematics, Jacksonville State University · [joyebkashyeb.com.np](https://joyebkashyeb.com.np)
+
+MIT licensed — see [`LICENSE`](LICENSE).

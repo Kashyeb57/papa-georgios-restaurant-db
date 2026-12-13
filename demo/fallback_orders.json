@@ -1,0 +1,69 @@
+{
+ "menu": [
+  [
+   101,
+   "Pepperoni Pizza",
+   "Classic pepperoni, mozzarella",
+   1,
+   16.99,
+   0
+  ],
+  [
+   102,
+   "Margherita Pizza",
+   "San Marzano tomato, basil",
+   1,
+   14.99,
+   0
+  ],
+  [
+   103,
+   "California Roll",
+   "Crab, avocado, cucumber, tobiko",
+   2,
+   11.99,
+   101
+  ],
+  [
+   104,
+   "Spicy Tuna Roll",
+   "Tuna, spicy mayo, scallion",
+   2,
+   12.99,
+   101
+  ],
+  [
+   105,
+   "Chicken Wings",
+   "Six wings, choice of sauce",
+   2,
+   9.99,
+   0
+  ],
+  [
+   106,
+   "Caesar Salad",
+   "Romaine, parmesan, house dressing",
+   2,
+   8.99,
+   0
+  ],
+  [
+   107,
+   "Garlic Breadsticks",
+   "Four sticks, garlic butter",
+   2,
+   6.99,
+   0
+  ],
+  [
+   108,
+   "Tiramisu",
+   "Espresso-soaked ladyfingers, mascarpone",
+   2,
+   7.99,
+   0
+  ]
+ ],
+ "note": "Fictional demo data (CS488 extension). Mirrors seed_demo.sql."
+}

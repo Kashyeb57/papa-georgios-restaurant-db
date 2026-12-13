@@ -1,0 +1,7 @@
+[
+  {"order_id": 101, "table": 1, "stage_code": "ON_THE_WAY"},
+  {"order_id": 102, "table": 2, "stage_code": "BAKING"},
+  {"order_id": 103, "table": 3, "stage_code": "MAKING"},
+  {"order_id": 104, "table": 4, "stage_code": "PREPARING"},
+  {"order_id": 105, "table": 5, "stage_code": "MAKING"}
+]

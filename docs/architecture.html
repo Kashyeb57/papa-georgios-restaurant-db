@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Papa Georgios — system architecture</title>
+<style>
+  body{margin:0;background:#14100d;color:#f5ead9;font-family:system-ui,Segoe UI,Arial}
+  .wrap{width:1500px;padding:28px 34px}
+  h1{font-size:26px;margin:0 0 4px}.sub{color:#d8c7ab;font-size:14px;margin:0 0 20px}
+  .row{display:flex;gap:16px;margin-bottom:16px}
+  .box{border-radius:12px;padding:16px 18px;flex:1;background:#221a12;border:1.5px solid #6b543a}
+  .box h2{font-size:15px;margin:0 0 8px}.box p,.box li{font-size:13px;line-height:1.5;color:#e8dcc3;margin:3px 0}
+  .box ul{padding-left:18px;margin:4px 0}
+  .accent{border-color:#e4572e}.green{border-color:#7bc950}.teal{border-color:#17bebb}.gold{border-color:#f0a202}
+  .flow{text-align:center;color:#f0a202;font-size:18px;margin:-6px 0 10px}
+  code{background:#3a2d1e;padding:1px 6px;border-radius:5px;font-size:12px}
+  .foot{color:#a68f6d;font-size:12px;margin-top:4px}
+</style></head><body><div class="wrap">
+<h1>Papa Georgios — system architecture</h1>
+<p class="sub">CS 488 graded core (unchanged) + portfolio demo extension · fictional demo data · MySQL 8.0+</p>
+
+<div class="row">
+  <div class="box accent"><h2>1 · MySQL core — sql/Papa_Georgios.sql</h2>
+    <ul><li>36 tables · 39 foreign keys · 3NF</li>
+    <li>CHECK constraints (pay type, shifts 10 AM–midnight, discounts)</li>
+    <li>32 triggers: promotions, certified dishes, reporting chain, prices</li>
+    <li><code>award_loyalty_points</code> procedure (PG Card: 1 pt/$1, 100 pts = $10)</li></ul></div>
+  <div class="box green"><h2>2 · Demo data + views — demo/</h2>
+    <ul><li><code>seed_demo.sql</code> — 5 orders, $148.37 paid, 2 low-stock alerts</li>
+    <li><code>views.sql</code> — read-only analytics (<code>v_order_totals</code>, <code>v_revenue_by_item</code>, <code>v_open_stock_alerts</code>…)</li>
+    <li><code>tests/business_rule_tests.sql</code> — 61 accept/reject cases, 61/61 PASS</li></ul></div>
+</div>
+<div class="flow">▼ &nbsp;&nbsp; live demo reads the same views &nbsp;&nbsp; ▼</div>
+<div class="row">
+  <div class="box teal"><h2>3 · Recruiter preview</h2>
+    <ul><li>Streamlit dashboard (<code>dashboard/app.py</code>) — KPIs + Plotly charts</li>
+    <li>Adminer SQL browser on <code>localhost:8080</code></li>
+    <li>One command: <code>docker compose up --build</code></li></ul></div>
+  <div class="box gold"><h2>4 · Immersion — 3D + video</h2>
+    <ul><li>three.js floor plan (<code>demo/3d/</code>) fed by <code>v_latest_order_stage</code></li>
+    <li>Blender flythrough + OBS walkthrough (<code>demo/OBS_SCRIPT.md</code>)</li>
+    <li>CI: GitHub Actions runs schema + 61 tests on every push</li></ul></div>
+</div>
+<p class="foot">Graded deliverables are untouched by the demo layer. Regenerate: python demo/generate_demo_seed.py · Full guide: demo/DEMO.md</p>
+</div></body></html>

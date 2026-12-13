@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Papa Georgios dashboard preview</title>
+<style>
+  body{margin:0;background:#0e1113;color:#f5f5f2;font-family:system-ui,Segoe UI,Arial}
+  .wrap{width:1500px;padding:22px 28px}
+  h1{font-size:24px;margin:0 0 2px}.cap{color:#b9c4c9;font-size:13px;margin:0 0 14px}
+  .mode{background:#12303d;color:#8fd3f5;border-radius:8px;padding:8px 14px;font-size:13px;margin-bottom:16px}
+  .kpis{display:flex;gap:16px;margin-bottom:18px}
+  .kpi{flex:1;background:#1b2126;border:1px solid #2b333a;border-radius:10px;padding:14px 16px}
+  .kpi .lbl{font-size:12px;color:#9fb0b8;text-transform:uppercase;letter-spacing:.04em}
+  .kpi .val{font-size:26px;font-weight:700;margin-top:4px}
+  .row{display:flex;gap:18px;margin-bottom:18px}
+  .panel{flex:1;background:#1b2126;border:1px solid #2b333a;border-radius:10px;padding:14px 16px}
+  .panel h2{font-size:15px;margin:0 0 10px}
+  .bar{display:flex;align-items:center;margin:5px 0;font-size:12px}
+  .bar .n{width:150px;color:#cfd8dc}
+  .bar .t{height:14px;border-radius:3px}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  th,td{border:1px solid #2b333a;padding:5px 8px;text-align:left}
+  th{background:#232a30;color:#cfd8dc}
+  .foot{color:#8a99a1;font-size:12px}
+</style></head><body><div class="wrap">
+<h1>Papa Georgios — Restaurant Database Demo</h1>
+<p class="cap">Portfolio extension of a CS 488 database project (36 tables, 32 triggers, 61 business-rule tests). All figures below are fictional demo data.</p>
+<div class="mode">Fallback synthetic preview (mirrors demo/seed_demo.sql — MySQL not connected) · static preview rendered from the dashboard fallback data</div>
+<div class="kpis">
+  <div class="kpi"><div class="lbl">Total paid revenue</div><div class="val">$148.37</div></div>
+  <div class="kpi"><div class="lbl">Orders</div><div class="val">5</div></div>
+  <div class="kpi"><div class="lbl">Avg ticket</div><div class="val">$29.67</div></div>
+  <div class="kpi"><div class="lbl">Open low-stock alerts</div><div class="val">2</div></div>
+</div>
+<div class="row">
+  <div class="panel"><h2>Gross revenue by menu item</h2>
+    <div class="bar"><span class="n">Pepperoni Pizza</span><div class="t" style="width:300px;background:#ef553b"></div><span>&nbsp;$50.97</span></div>
+    <div class="bar"><span class="n">Spicy Tuna Roll</span><div class="t" style="width:153px;background:#ab63fa"></div><span>&nbsp;$25.98</span></div>
+    <div class="bar"><span class="n">Chicken Wings</span><div class="t" style="width:118px;background:#19d3f3"></div><span>&nbsp;$19.98</span></div>
+    <div class="bar"><span class="n">Caesar Salad</span><div class="t" style="width:106px;background:#00cc96"></div><span>&nbsp;$17.98</span></div>
+    <div class="bar"><span class="n">Margherita Pizza</span><div class="t" style="width:88px;background:#636efa"></div><span>&nbsp;$14.99</span></div>
+    <div class="bar"><span class="n">California Roll</span><div class="t" style="width:71px;background:#ffa15a"></div><span>&nbsp;$11.99</span></div>
+    <div class="bar"><span class="n">Tiramisu</span><div class="t" style="width:47px;background:#b6e880"></div><span>&nbsp;$7.99</span></div>
+    <div class="bar"><span class="n">Garlic Breadsticks</span><div class="t" style="width:41px;background:#ff6692"></div><span>&nbsp;$6.99</span></div>
+  </div>
+  <div class="panel"><h2>Promotion usage (total discount $)</h2>
+    <div class="bar"><span class="n">ITEM_COUPON</span><div class="t" style="width:200px;background:#636efa"></div><span>&nbsp;$4.00</span></div>
+    <div class="bar"><span class="n">WHOLE_ORDER_DISCOUNT</span><div class="t" style="width:120px;background:#ef553b"></div><span>&nbsp;$2.40</span></div>
+    <div class="bar"><span class="n">MANAGER_SPECIAL</span><div class="t" style="width:100px;background:#00cc96"></div><span>&nbsp;$2.00</span></div>
+    <h2 style="margin-top:16px">Preparations by employee</h2>
+    <div class="bar"><span class="n">Dave Miller (Cook)</span><div class="t" style="width:180px;background:#ffa15a"></div><span>&nbsp;5</span></div>
+    <div class="bar"><span class="n">Priya Nair (Cook)</span><div class="t" style="width:144px;background:#ffa15a"></div><span>&nbsp;4</span></div>
+    <div class="bar"><span class="n">Kenji Sato (Chef)</span><div class="t" style="width:72px;background:#ab63fa"></div><span>&nbsp;2</span></div>
+  </div>
+</div>
+<div class="panel" style="margin-bottom:14px"><h2>Open low-stock alerts (fired by supply triggers)</h2>
+<table><tr><th>supply_name</th><th>stock_quantity</th><th>reorder_threshold</th></tr>
+<tr><td>Chicken wings (frozen)</td><td>8</td><td>25</td></tr>
+<tr><td>Sushi rice</td><td>15</td><td>20</td></tr></table></div>
+<p class="foot">Read-only demo. Live mode (docker compose up) reads the same numbers from MySQL views: v_revenue_by_item, v_revenue_by_day, v_promo_usage, v_prep_by_employee, v_open_stock_alerts.</p>
+</div></body></html>

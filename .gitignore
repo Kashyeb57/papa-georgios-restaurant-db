@@ -1,3 +1,15 @@
 *.bak
 .DS_Store
 Thumbs.db
+
+# local secrets / runtime output (never commit)
+.env
+demo/test-output.txt
+**/__pycache__/
+*.pyc
+flythrough/
+demo/flythrough/
+*.blend
+.streamlit/secrets.toml
+
+*.blend1

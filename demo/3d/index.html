@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Papa Georgios — 3D Floor Plan (live DB demo)</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🍕</text></svg>">
+<style>
+  html,body{margin:0;height:100%;background:#14100d;color:#f5ead9;font-family:system-ui,Segoe UI,Arial}
+  #app{position:fixed;inset:0}
+  .hud{position:fixed;left:16px;top:14px;max-width:460px;background:rgba(20,16,13,.82);
+       border:1px solid #6b543a;border-radius:10px;padding:12px 14px}
+  .hud h1{font-size:17px;margin:0 0 6px}
+  .hud p{font-size:12.5px;line-height:1.45;margin:4px 0;color:#d8c7ab}
+  .legend{font-size:12px;margin-top:8px}
+  .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin:0 4px 0 10px;vertical-align:-1px}
+  #orders{position:fixed;right:16px;top:14px;width:300px;background:rgba(20,16,13,.82);
+          border:1px solid #6b543a;border-radius:10px;padding:12px 14px;font-size:12.5px}
+  #orders h2{font-size:14px;margin:0 0 8px}
+  .row{display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid #3a2d1e}
+  button{background:#8a5a2b;color:#fff;border:0;border-radius:6px;padding:5px 10px;cursor:pointer;font-size:12px}
+  button:hover{background:#a86f36}
+  .err{color:#ffb4a2}
+</style>
+<!-- three.js from CDN (no build step). For offline use, download three.module.js
+     next to this file and change the import map below. -->
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+            "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<div id="app"></div>
+<div class="hud">
+  <h1>Papa Georgios — 3D floor plan</h1>
+  <p>Interactive demo driven by the restaurant database story: tables fill as
+     orders move MAKING → BAKING → PREPARING → ON_THE_WAY. Drag to orbit,
+     scroll to zoom. Tiles pulse in the order pipeline's current stage color.</p>
+  <p class="legend">
+    <span class="dot" style="background:#e4572e"></span>Making
+    <span class="dot" style="background:#f0a202"></span>Baking
+    <span class="dot" style="background:#17bebb"></span>Preparing
+    <span class="dot" style="background:#7bc950"></span>On the way
+  </p>
+  <p id="feedStatus">Feed: built-in demo story (seed_demo.sql mirror).<br>
+     Live mode: save <code>demo/3d/orders.json</code> from <code>v_latest_order_stage</code> — see DEMO.md.</p>
+</div>
+<div id="orders">
+  <h2>Kitchen board <button id="advance" style="float:right">Advance pipeline ▸</button></h2>
+  <div id="board">loading…</div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const STAGE_COLORS = { MAKING:0xe4572e, BAKING:0xf0a202, PREPARING:0x17bebb, ON_THE_WAY:0x7bc950, DONE:0x8d99ae };
+const STAGE_ORDER = ['MAKING','BAKING','PREPARING','ON_THE_WAY','DONE'];
+
+// Demo story mirroring demo/seed_demo.sql orders 101-105 (+ one fresh order 106 in MAKING).
+let orders = [
+  {order_id:101, table:1, stage:'ON_THE_WAY'}, {order_id:102, table:2, stage:'BAKING'},
+  {order_id:103, table:3, stage:'MAKING'},     {order_id:104, table:4, stage:'PREPARING'},
+  {order_id:105, table:5, stage:'MAKING'},     {order_id:106, table:6, stage:'MAKING'},
+];
+// Try live feed first: demo/3d/orders.json = [{order_id, stage_code}] from v_latest_order_stage (+ optional table).
+// Top-level await: resolve the feed BEFORE building the scene exactly once.
+try {
+  const r = await fetch('orders.json');
+  if (r.ok) {
+    const rows = await r.json();
+    if (Array.isArray(rows) && rows.length) {
+      orders = rows.map((x,i)=>({order_id:x.order_id, table:x.table??(i+1), stage:x.stage_code||x.stage||'MAKING'}));
+      document.getElementById('feedStatus').textContent = 'Feed: LIVE orders.json ('+orders.length+' orders).';
+    }
+  }
+} catch(e) { /* offline / file:// — keep built-in story */ }
+
+const app = document.getElementById('app');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x14100d);
+scene.fog = new THREE.Fog(0x14100d, 30, 70);
+const camera = new THREE.PerspectiveCamera(50, innerWidth/innerHeight, 0.1, 200);
+camera.position.set(10, 11, 13);
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+app.appendChild(renderer.domElement);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0.6, 0); controls.enableDamping = true; controls.maxPolarAngle = Math.PI*0.46;
+
+scene.add(new THREE.AmbientLight(0xffe9c4, 0.85));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+sun.position.set(8, 14, 6); scene.add(sun);
+const warm = new THREE.PointLight(0xff9d5c, 18, 20); warm.position.set(-5, 4, -3); scene.add(warm);
+
+const tileGroups = new Map(); // order_id -> group
+function box(w,h,d,color,x,y,z,rough=0.85){
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d),
+    new THREE.MeshStandardMaterial({color, roughness:rough, metalness:0.05}));
+  m.position.set(x,y,z); return m;
+}
+function buildScene(){
+  // floor + walls (open dollhouse view)
+  const floor = box(16, 0.2, 11, 0x4a3826, 0, -0.1, 0); scene.add(floor);
+  for(let x=-7.5;x<=7.5;x+=1.5){ const strip = box(0.06,0.02,10.6,0x2e2115,x,0.01,0); scene.add(strip); }
+  scene.add(box(16,2.6,0.25,0x6b4f30,0,1.3,-5.5));           // back wall
+  scene.add(box(0.25,2.6,11,0x6b4f30,-8,1.3,0));             // left wall
+  // kitchen counter + ovens along back wall
+  scene.add(box(7,1.0,1.2,0x9c8461,-3.5,0.5,-4.4));
+  for(let i=0;i<3;i++){ scene.add(box(1.6,1.4,1.0,0x333333,-6+i*2.2,0.7,-4.9)); scene.add(box(1.3,0.9,0.1,0xff7b33,-6+i*2.2,0.7,-4.35)); }
+  // sushi bar
+  scene.add(box(4.5,1.0,1.1,0x274046,5.2,0.5,-4.4));
+  scene.add(box(4.5,0.12,1.3,0xd9e6e2,5.2,1.05,-4.4));
+  // dining tables 1..6 with chairs; glow tile shows active order stage
+  orders.forEach((o,i)=>{
+    const tx = -5.5 + (i%3)*4.2, tz = 0.8 + Math.floor(i/3)*3.4;
+    const g = new THREE.Group(); g.position.set(tx,0,tz);
+    g.add(box(2.0,0.12,1.4,0x8a6844,0,0.85,0));
+    [[-0.8,-0.55],[0.8,-0.55],[-0.8,0.55],[0.8,0.55]].forEach(([lx,lz])=>g.add(box(0.12,0.85,0.12,0x5d4630,lx,0.42,lz)));
+    [[-0.6,-1.15],[0.6,-1.15],[-0.6,1.15],[0.6,1.15]].forEach(([lx,lz])=>g.add(box(0.55,0.5,0.55,0x7a5636,lx,0.25,lz)));
+    const tile = box(1.7,0.06,1.1,0x222222,0,0.94,0,0.4);
+    tile.material.emissive = new THREE.Color(STAGE_COLORS[o.stage] ?? 0xffffff);
+    tile.material.emissiveIntensity = 0.9;
+    g.add(tile);
+    // little pizza disc on active tables
+    const pizza = new THREE.Mesh(new THREE.CylinderGeometry(0.42,0.42,0.05,24),
+      new THREE.MeshStandardMaterial({color:0xe8b54d, roughness:0.7}));
+    pizza.position.set(0,1.0,0); g.add(pizza);
+    scene.add(g); tileGroups.set(o.order_id, {group:g, tile});
+  });
+  // pendant lamps
+  [-4,0,4].forEach(x=>{ const p = new THREE.PointLight(0xffc98a, 10, 9); p.position.set(x,3.2,0.5); scene.add(p);
+                        scene.add(box(0.5,0.25,0.5,0x2b2b2b,x,3.5,0.5)); });
+}
+function renderBoard(){
+  const el = document.getElementById('board');
+  el.innerHTML = orders.map(o=>{
+    const c = '#'+(STAGE_COLORS[o.stage]??0xffffff).toString(16).padStart(6,'0');
+    return `<div class="row"><span>Order #${o.order_id} · Table ${o.table}</span><b style="color:${c}">${o.stage.replaceAll('_',' ')}</b></div>`;
+  }).join('') || 'No active orders';
+  tileGroups.forEach((t,id)=>{
+    const o = orders.find(x=>x.order_id===id);
+    if(o) t.tile.material.emissive.setHex(STAGE_COLORS[o.stage] ?? 0xffffff);
+  });
+}
+buildScene(); renderBoard();
+document.getElementById('advance').onclick = ()=>{
+  orders.forEach(o=>{ const i = STAGE_ORDER.indexOf(o.stage); o.stage = STAGE_ORDER[Math.min(i+1, STAGE_ORDER.length-1)]; });
+  renderBoard();
+};
+const clock = new THREE.Clock();
+(function loop(){
+  requestAnimationFrame(loop);
+  const t = clock.getElapsedTime();
+  tileGroups.forEach((v,i)=>{ v.tile.material.emissiveIntensity = 0.75 + 0.35*Math.sin(t*2.4 + i); });
+  controls.update(); renderer.render(scene, camera);
+})();
+addEventListener('resize', ()=>{
+  camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>
