@@ -29,9 +29,10 @@ jobs:
             < tests/business_rule_tests.sql | tee test-output.txt
       - name: Assert 61/61 PASS (fail the build otherwise)
         run: |
-          # test rows are TAB-separated: n <tab> test <tab> expected <tab> actual <tab> PASS|FAIL
-          passes=$(grep -cE '^[0-9]+\t.*\tPASS(\t|$)' test-output.txt || true)
-          fails=$(grep -cE '^[0-9]+\t.*\tFAIL(\t|$)' test-output.txt || true)
+          # mysql -t prints a bordered table (| 1 | name | exp | act | PASS | ...).
+          # Count result cells, not tabs. Verified against run 49162326815 (61|61, zero FAIL).
+          passes=$(grep -cE '\| PASS[[:space:]]*\|' test-output.txt || true)
+          fails=$(grep -cE '\| FAIL[[:space:]]*\|' test-output.txt || true)
           echo "business-rule tests: PASS=$passes FAIL=$fails (expected PASS=61 FAIL=0)"
           if [ "$passes" -ne 61 ] || [ "$fails" -ne 0 ]; then
             echo "::error::business-rule tests did not pass 61/61"; tail -n 40 test-output.txt; exit 1;
