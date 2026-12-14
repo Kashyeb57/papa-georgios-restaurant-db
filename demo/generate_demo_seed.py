@@ -3,6 +3,11 @@
 Design rules learned from sql/Papa_Georgios.sql triggers:
 - orders/lines/payments must satisfy award_loyalty_points exactly:
   paid == SUM(qty*price) - whole-order discounts - item discounts
+- the seed CALLs the real award_loyalty_points procedure (initial balances
+  below); it never hand-inserts loyalty events/rewards. Event timestamps are
+  relative to each order (prep +10m, pay +30m, stages +35/+40/+45/+50m) and
+  money uses Decimal, so no stage can precede its order.
+- foreign_key_checks stays ON: rows are inserted in dependency order.
 - item promo: promotion_type=ITEM + promotion_item covers the line's item,
   order date inside promo dates
 - whole-order promo: promotion_type=WHOLE_ORDER, date inside promo dates
@@ -21,6 +26,8 @@ so seed_demo.sql can run alongside the test file's sample data (IDs 1..)
 on a demo database without colliding.
 """
 import sqlite3
+from datetime import datetime, timedelta
+from decimal import Decimal, ROUND_HALF_UP
 
 OUT = "demo/seed_demo.sql"
 
@@ -62,8 +69,8 @@ CUSTOMERS = [(101, "John Demo"), (102, "Amy Demo"), (103, "Sam Rivera"),
              (104, "Nina Patel"), (105, "Chris Novak")]
 
 
-def money(x):
-    return f"{x:.2f}"
+def money(x) -> str:
+    return str(Decimal(str(x)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
 
 def main():
@@ -72,7 +79,7 @@ def main():
     L.append("-- IDs start at 101. Run AFTER sql/Papa_Georgios.sql on a demo/test server.")
     L.append("-- Payments/loyalty amounts are computed to satisfy award_loyalty_points exactly.")
     L.append("USE pg_restaurant;")
-    L.append("SET FOREIGN_KEY_CHECKS=0;")  # order-independence for demo loading
+    L.append("-- FK checks stay ON: inserts below follow dependency order.")
     L.append("")
 
     L.append("-- Roles / certs / staff")
@@ -110,11 +117,12 @@ def main():
             L.append(f"INSERT INTO dish_certification VALUES ({item_id},{cert});")
     L.append("")
 
-    L.append("-- Customers + loyalty (balances set directly; events below mirror awards)")
+    L.append("-- Customers + loyalty STARTING balances (final balances come from the")
+    L.append("-- real award_loyalty_points calls after each payment below).")
     for cid, name in CUSTOMERS:
         L.append(f"INSERT INTO customer VALUES ({cid},'{name}');")
-    # balances: FINAL balances: 101: 95+36=131 -> coupon + reset 0; 102: 42+21=63; 103: 18+33=51; 104: 28+39=67; 105: 0+16=16
-    L.append("INSERT INTO loyalty_membership VALUES (101,101,0),(102,102,63),(103,103,51),(104,104,67),(105,105,16);")
+    # starting: 101:95 (+36 -> 131 -> coupon, reset 0) 102:42 (+21=63) 103:18 (+32=50) 104:28 (+39=67) 105:0 (+16=16)
+    L.append("INSERT INTO loyalty_membership VALUES (101,101,95),(102,102,42),(103,103,18),(104,104,28),(105,105,0);")
     L.append("")
 
     L.append("-- Promotions (Oct 2026 window used by demo orders)")
@@ -155,50 +163,51 @@ def main():
     line_id = 101
     pay_id = 101
     prep_id = 101
-    L.append("-- Orders / lines / promos / payments (amounts computed exactly)")
+    L.append("-- Orders / lines / promos / payments (amounts computed exactly,")
+    L.append("-- event times relative to each order; loyalty via the real procedure)")
     for oid, cid, ts, lines, whole, wings_item_promo, method in orders:
+        base = datetime.strptime(ts, "%Y-%m-%d %H:%M:%S")
+        def at(minutes: int) -> str:
+            return (base + timedelta(minutes=minutes)).strftime("%Y-%m-%d %H:%M:%S")
         L.append(f"INSERT INTO customer_order VALUES ({oid},{cid},'{ts}');")
-        subtotal = 0.0
+        subtotal = Decimal("0")
         this_lines = []
         for idx, (item, sz, qty, pr) in enumerate(lines):
             L.append(f"INSERT INTO order_line VALUES ({line_id},{oid},{item},{sz},{qty},{money(pr)});")
-            subtotal += qty * pr
+            subtotal += Decimal(str(pr)) * qty
             this_lines.append(line_id)
             line_id += 1
-        discount = 0.0
+        discount = Decimal("0")
         if whole:
             pct = 10 if whole == 101 else 5
-            discount = round(subtotal * pct / 100, 2)
+            discount = (subtotal * pct / 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             L.append(f"INSERT INTO order_promotion VALUES ({oid},{whole},{money(discount)});")
         if wings_item_promo:
             # promo 102 is valid only for item 105 (Chicken Wings) per promotion_item
             wl = next(lid for lid, (it, *_r) in zip(this_lines, lines) if it == 105)
             L.append(f"INSERT INTO order_line_promotion VALUES ({wl},102,2.00);")
-            discount += 2.00
-        due = round(subtotal - discount, 2)
-        L.append(f"INSERT INTO payment VALUES ({pay_id},{oid},'{method}',{money(due)},'{ts[:11]}18:30:00');")
+            discount += Decimal("2.00")
+        due = subtotal - discount
+        L.append(f"INSERT INTO payment VALUES ({pay_id},{oid},'{method}',{money(due)},'{at(30)}');")
         pay_id += 1
-        # status trail MAKING->BAKING->PREPARING->ON_THE_WAY (timestamps +minutes)
+        # status trail MAKING(+35)->BAKING(+40)->PREPARING(+45)->ON_THE_WAY(+50),
+        # all after this order's creation and payment times.
         for j, stage in enumerate(["MAKING", "BAKING", "PREPARING", "ON_THE_WAY"]):
-            L.append(f"INSERT INTO order_status_update VALUES ({oid*10+j},{oid},'{stage}','{ts[:11]}18:{30+j*5:02d}:00');")
-        # prep assignments: sushi lines by Kenji(103), others Dave(105)/Priya(106)
+            L.append(f"INSERT INTO order_status_update VALUES ({oid*10+j},{oid},'{stage}','{at(35 + j * 5)}');")
+        # prep assignments (+10m): sushi lines by Kenji(103), others Dave(105)/Priya(106)
         for lid, (item, sz, qty, pr) in zip(this_lines, lines):
             who = 103 if item in (103, 104) else (105 if prep_id % 2 else 106)
-            L.append(f"INSERT INTO preparation_assignment VALUES ({prep_id},{lid},{who},'{ts[:11]}18:10:00');")
+            L.append(f"INSERT INTO preparation_assignment VALUES ({prep_id},{lid},{who},'{at(10)}');")
             prep_id += 1
         L.append(f"INSERT INTO order_rating VALUES ({oid},{oid},5,4);")
+        # Real procedure: membership == customer for these demo rows (101..105).
+        # Event ids 101..105 in order; reward id 101 is used only by order 101's
+        # call (its balance crosses 100), the rest pass NULL (never inserted).
+        reward_arg = "101" if oid == 101 else "NULL"
+        L.append(f"CALL award_loyalty_points({cid},{oid},{oid},{reward_arg});")
     L.append("")
-    L.append("-- Loyalty awards: order 101 (95 + 36 = 131 -> $10 coupon, reset to 0);")
-    L.append("-- order 102 (42 + floor(21.58)=63); balances above are post-award finals.")
-    L.append("INSERT INTO loyalty_reward VALUES (101,101,CURRENT_DATE,10.00,NULL);")
-    L.append("INSERT INTO loyalty_event VALUES (101,101,101,'EARN_RESET',-95,CURRENT_TIMESTAMP);")
-    L.append("INSERT INTO loyalty_event VALUES (102,102,102,'EARN',21,CURRENT_TIMESTAMP);")
-    L.append("INSERT INTO loyalty_event VALUES (103,103,103,'EARN',33,CURRENT_TIMESTAMP);")
-    L.append("INSERT INTO loyalty_event VALUES (104,104,104,'EARN',39,CURRENT_TIMESTAMP);")
-    L.append("INSERT INTO loyalty_event VALUES (105,105,105,'EARN',16,CURRENT_TIMESTAMP);")
-    L.append("SET FOREIGN_KEY_CHECKS=1;")
-    L.append("-- NOTE: membership balances above are post-award finals (101 reset to 0 + $10 coupon).")
-    L.append("")
+    L.append("-- Expected finals after the calls above: balances 101:0 (+$10 coupon reward),")
+    L.append("-- 102:63, 103:50, 104:67, 105:16; events EARN_RESET(-95), EARN 21/32/39/16.")
 
     sql = "\n".join(L) + "\n"
     with open(OUT, "w", encoding="utf-8", newline="\n") as f:

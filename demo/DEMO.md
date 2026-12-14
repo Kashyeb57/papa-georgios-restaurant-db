@@ -40,9 +40,10 @@ INSERT INTO preparation_assignment VALUES (900, 103, 104, '2026-10-14 18:10:00')
 UPDATE supply SET stock_quantity = 5 WHERE supply_id = 101;
 SELECT * FROM v_open_stock_alerts;
 
--- Loyalty: pay a fresh order in full, then award points.
--- (seed orders 101-105 already have events; create order 201 first — see OBS script.)
-CALL award_loyalty_points(105, 201, 902, 902);
+-- Loyalty: demo/order_201.sql creates + pays fresh order 201 and calls the
+-- real procedure (105: 16 + 21 = 37). Seed orders 101-105 already have
+-- events, so awarding them again is correctly rejected.
+mysql -u root -p pg_restaurant < demo/order_201.sql
 ```
 
 ## 3D floor plan

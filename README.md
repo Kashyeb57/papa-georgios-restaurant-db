@@ -35,8 +35,12 @@ docker compose up --build
 Get-Content sql\Papa_Georgios.sql | mysql -u root -p
 Get-Content demo\views.sql       | mysql -u root -p
 Get-Content demo\seed_demo.sql   | mysql -u root -p
+pip install -r dashboard\requirements.txt
+$env:DB_HOST='127.0.0.1'; $env:DB_PORT='3306'; $env:DB_USER='root'; $env:DB_PASS='<your password>'; $env:DB_NAME='pg_restaurant'
 streamlit run dashboard\app.py
 ```
+
+Without the `DB_*` variables the dashboard shows the labelled fallback preview instead of live data.
 
 Full walkthrough, including a live trigger demo (expired-cert rejection, low-stock alert): [`demo/DEMO.md`](demo/DEMO.md). Local MySQL verification script: `demo\run_local_verify.ps1` (rebuilds schema + views + seed, runs all 61 tests, reseeds).
 

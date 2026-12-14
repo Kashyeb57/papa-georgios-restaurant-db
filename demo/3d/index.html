@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Papa Georgios — 3D Floor Plan (live DB demo)</title>
+<title>Papa Georgios — 3D Floor Plan (simulated kitchen demo)</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🍕</text></svg>">
 <style>
   html,body{margin:0;height:100%;background:#14100d;color:#f5ead9;font-family:system-ui,Segoe UI,Arial}
@@ -42,8 +42,9 @@
     <span class="dot" style="background:#17bebb"></span>Preparing
     <span class="dot" style="background:#7bc950"></span>On the way
   </p>
-  <p id="feedStatus">Feed: built-in demo story (seed_demo.sql mirror).<br>
-     Live mode: save <code>demo/3d/orders.json</code> from <code>v_latest_order_stage</code> — see DEMO.md.</p>
+  <p id="feedStatus">Feed: built-in simulated story mirroring <code>seed_demo.sql</code>
+     latest stages — this is a snapshot, not a live DB connection.<br>
+     Snapshot mode: save <code>demo/3d/orders.json</code> from <code>v_latest_order_stage</code> — see DEMO.md.</p>
 </div>
 <div id="orders">
   <h2>Kitchen board <button id="advance" style="float:right">Advance pipeline ▸</button></h2>
@@ -57,12 +58,14 @@ const STAGE_COLORS = { MAKING:0xe4572e, BAKING:0xf0a202, PREPARING:0x17bebb, ON_
 const STAGE_ORDER = ['MAKING','BAKING','PREPARING','ON_THE_WAY','DONE'];
 
 // Demo story mirroring demo/seed_demo.sql orders 101-105 (+ one fresh order 106 in MAKING).
+// Seed orders all end ON_THE_WAY (latest stage at +50m); 106 stays MAKING so
+// the Advance button has somewhere to move.
 let orders = [
-  {order_id:101, table:1, stage:'ON_THE_WAY'}, {order_id:102, table:2, stage:'BAKING'},
-  {order_id:103, table:3, stage:'MAKING'},     {order_id:104, table:4, stage:'PREPARING'},
-  {order_id:105, table:5, stage:'MAKING'},     {order_id:106, table:6, stage:'MAKING'},
+  {order_id:101, table:1, stage:'ON_THE_WAY'}, {order_id:102, table:2, stage:'ON_THE_WAY'},
+  {order_id:103, table:3, stage:'ON_THE_WAY'}, {order_id:104, table:4, stage:'ON_THE_WAY'},
+  {order_id:105, table:5, stage:'ON_THE_WAY'}, {order_id:106, table:6, stage:'MAKING'},
 ];
-// Try live feed first: demo/3d/orders.json = [{order_id, stage_code}] from v_latest_order_stage (+ optional table).
+// Try snapshot feed first: demo/3d/orders.json = [{order_id, stage_code}] exported from v_latest_order_stage (+ optional table). Static file, re-export to refresh; not a live connection.
 // Top-level await: resolve the feed BEFORE building the scene exactly once.
 try {
   const r = await fetch('orders.json');
@@ -70,7 +73,7 @@ try {
     const rows = await r.json();
     if (Array.isArray(rows) && rows.length) {
       orders = rows.map((x,i)=>({order_id:x.order_id, table:x.table??(i+1), stage:x.stage_code||x.stage||'MAKING'}));
-      document.getElementById('feedStatus').textContent = 'Feed: LIVE orders.json ('+orders.length+' orders).';
+      document.getElementById('feedStatus').textContent = 'Feed: snapshot orders.json ('+orders.length+' orders) — re-export from v_latest_order_stage to refresh.';
     }
   }
 } catch(e) { /* offline / file:// — keep built-in story */ }

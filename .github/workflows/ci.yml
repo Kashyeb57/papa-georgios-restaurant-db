@@ -56,3 +56,47 @@ jobs:
           $M < demo/views.sql
           $M < demo/seed_demo.sql
           $M < demo/analytics.sql
+      - name: Assert demo-seed post-state (loyalty balances, coupon, open alerts)
+        run: |
+          # State asserts, not just row counts: the seed CALLs the real
+          # award_loyalty_points per order, so balances must match exactly
+          # (101: reset to 0 + $10 coupon; 102:63; 103:50; 104:67; 105:16).
+          M="mysql --port=${{ job.services.mysql.ports[3306] }} -h127.0.0.1 -uroot -ptestroot -N"
+          fail=0
+          check() { # $1=label $2=got $3=want
+            if [ "$2" != "$3" ]; then echo "::error::$1: got '$2' want '$3'"; fail=1; fi
+          }
+          bal=$($M -e "SELECT GROUP_CONCAT(point_balance ORDER BY membership_id) FROM pg_restaurant.loyalty_membership;")
+          check "loyalty balances" "$bal" "0,63,50,67,16"
+          rewards=$($M -e "SELECT COUNT(*) FROM pg_restaurant.loyalty_reward;")
+          check "loyalty rewards issued" "$rewards" "1"
+          alerts=$($M -e "SELECT COUNT(*) FROM pg_restaurant.v_open_stock_alerts;")
+          check "open stock alerts" "$alerts" "2"
+          if [ "$fail" -ne 0 ]; then exit 1; fi
+          echo "demo-seed post-state OK (balances=$bal rewards=$rewards open_alerts=$alerts)"
+
+  dashboard-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned dashboard deps
+        run: pip install -r dashboard/requirements.txt
+      - name: Compile + exercise chart constructors (catches bad px kwargs)
+        run: |
+          python -m py_compile dashboard/app.py
+          python - <<'PY'
+          import pandas as pd
+          import plotly.express as px
+          by_item = pd.DataFrame([("Pepperoni Pizza", 3, 50.97)], columns=["item_name", "units_sold", "gross_revenue"])
+          fig = px.bar(by_item, x="item_name", y="gross_revenue", color="item_name",
+                       labels={"gross_revenue": "$", "item_name": ""})
+          fig.update_layout(showlegend=False)
+          assert fig.data, "bar chart produced no traces"
+          line = px.line(pd.DataFrame([("2026-10-14", 58.55)], columns=["order_day", "amount_paid"]),
+                         x="order_day", y="amount_paid", markers=True)
+          assert line.data, "line chart produced no traces"
+          print("dashboard chart smoke OK")
+          PY

@@ -175,3 +175,88 @@ SELECT order_day, paid,
              / NULLIF(LAG(paid) OVER (ORDER BY order_day), 0), 2) AS day_change_pct,
        SUM(paid) OVER (ORDER BY order_day ROWS BETWEEN 6 PRECEDING AND CURRENT ROW) AS trailing_7d_paid
 FROM daily ORDER BY order_day;
+
+-- =====================================================================
+-- 6) RFM customer segmentation (NTILE quintiles + rule CASE)
+-- =====================================================================
+-- Recency anchored at the dataset max order date (reproducible, unlike
+-- CURDATE()). NOTE: on the 5-order demo seed every customer has 1 order, so
+-- segments are degenerate there -- run against demo/scale_generate.py output
+-- (100k orders, 10k customers) for meaningful quintiles. Synthetic-data
+-- patterns are assumptions of the generator, not market findings.
+CREATE OR REPLACE VIEW v_rfm_segments AS
+WITH anchor AS (
+    SELECT MAX(order_timestamp) AS max_ts FROM customer_order
+),
+rfm AS (
+    SELECT t.customer_id,
+           DATEDIFF((SELECT max_ts FROM anchor), MAX(t.order_timestamp)) AS recency_days,
+           COUNT(DISTINCT t.order_id) AS frequency_orders,
+           SUM(t.amount_paid) AS monetary_paid
+    FROM v_order_totals t
+    GROUP BY t.customer_id
+),
+scored AS (
+    SELECT customer_id, recency_days, frequency_orders, monetary_paid,
+           NTILE(5) OVER (ORDER BY recency_days ASC) AS r_quintile,        -- 5 = most recent
+           NTILE(5) OVER (ORDER BY frequency_orders ASC) AS f_quintile,    -- 5 = most frequent
+           NTILE(5) OVER (ORDER BY monetary_paid ASC) AS m_quintile        -- 5 = highest spend
+    FROM rfm
+)
+SELECT customer_id, recency_days, frequency_orders, monetary_paid,
+       r_quintile, f_quintile, m_quintile,
+       CONCAT(r_quintile, f_quintile, m_quintile) AS rfm_score,
+       CASE
+         WHEN r_quintile = 5 AND f_quintile >= 4 THEN 'Champions'
+         WHEN f_quintile = 5 AND m_quintile >= 4 THEN 'Loyal high-value'
+         WHEN r_quintile >= 4 AND frequency_orders = 1 THEN 'New customers'
+         WHEN r_quintile <= 2 AND f_quintile >= 3 THEN 'At risk (was frequent)'
+         WHEN r_quintile = 1 THEN 'Dormant'
+         ELSE 'Regular'
+       END AS segment
+FROM scored;
+
+-- =====================================================================
+-- 7) Market-basket pairs (support / confidence / lift, de-duplicated)
+-- =====================================================================
+-- One row per UNORDERED item pair (a.item_id < b.item_id). Support is a
+-- share of orders containing both items; lift > 1 means co-occurrence above
+-- independence. Item presence is order-level (quantity ignored) -- standard
+-- basket definition. Meaningful only on the 100k scale load (see note above).
+CREATE OR REPLACE VIEW v_market_basket AS
+WITH order_items AS (
+    SELECT DISTINCT order_id, menu_item_id FROM order_line
+),
+item_orders AS (
+    SELECT menu_item_id, COUNT(*) AS orders_with_item FROM order_items GROUP BY menu_item_id
+),
+pairs AS (
+    SELECT a.menu_item_id AS item_a, b.menu_item_id AS item_b, COUNT(*) AS pair_orders
+    FROM order_items a
+    JOIN order_items b ON b.order_id = a.order_id AND b.menu_item_id > a.menu_item_id
+    GROUP BY a.menu_item_id, b.menu_item_id
+),
+totals AS (SELECT COUNT(DISTINCT order_id) AS total_orders FROM order_line)
+SELECT p.item_a, ia.item_name AS item_a_name,
+       p.item_b, ib.item_name AS item_b_name,
+       p.pair_orders,
+       ROUND(p.pair_orders / t.total_orders, 6) AS support,
+       ROUND(p.pair_orders / iao.orders_with_item, 6) AS confidence_a_to_b,
+       ROUND(p.pair_orders / ibo.orders_with_item, 6) AS confidence_b_to_a,
+       ROUND((p.pair_orders / t.total_orders)
+             / NULLIF((iao.orders_with_item / t.total_orders) * (ibo.orders_with_item / t.total_orders), 0), 4) AS lift
+FROM pairs p
+JOIN item_orders iao ON iao.menu_item_id = p.item_a
+JOIN item_orders ibo ON ibo.menu_item_id = p.item_b
+JOIN menu_item ia ON ia.menu_item_id = p.item_a
+JOIN menu_item ib ON ib.menu_item_id = p.item_b
+JOIN totals t ON 1 = 1
+ORDER BY lift DESC, pair_orders DESC;
+
+-- E6: RFM segment sizes + value (run on scale load for real quintiles).
+SELECT segment, COUNT(*) AS customers, SUM(monetary_paid) AS segment_paid
+FROM v_rfm_segments GROUP BY segment ORDER BY segment_paid DESC;
+
+-- E7: Strongest basket pairs (lift > 1, at least 20 co-occurring orders).
+SELECT item_a_name, item_b_name, pair_orders, support, lift
+FROM v_market_basket WHERE lift > 1 AND pair_orders >= 20 ORDER BY lift DESC LIMIT 10;

@@ -34,7 +34,7 @@ FALLBACK = {
     ], columns=["order_day", "orders", "amount_paid"]),
     "promo": pd.DataFrame([
         ("WHOLE_ORDER_DISCOUNT", 1, 2.40), ("ITEM_COUPON", 2, 4.00),
-        ("MANAGER_SPECIAL", 1, 2.00),
+        ("MANAGER_SPECIAL", 1, 2.10),
     ], columns=["promotion_category", "applications", "total_discount"]),
     "prep": pd.DataFrame([
         ("Kenji Sato", "Chef", 2), ("Dave Miller", "Cook", 5), ("Priya Nair", "Cook", 4),
@@ -69,6 +69,7 @@ def load_data():
     host = os.getenv("DB_HOST", "")
     if not host:
         return FALLBACK, False
+    conn = None
     try:
         import pymysql
         conn = pymysql.connect(
@@ -83,7 +84,6 @@ def load_data():
                 cur.execute(q)
                 cols = [d[0] for d in cur.description]
                 data[key] = pd.DataFrame(cur.fetchall(), columns=cols)
-        conn.close()
         k = data["kpi"].iloc[0]
         data["kpi"] = {"revenue": float(k["revenue"]), "orders": int(k["orders"]),
                        "avg_ticket": float(k["avg_ticket"] or 0),
@@ -92,6 +92,9 @@ def load_data():
     except Exception as exc:  # never crash the preview
         st.warning(f"MySQL not reachable ({exc.__class__.__name__}); showing labelled fallback data.")
         return FALLBACK, False
+    finally:
+        if conn is not None:
+            conn.close()
 
 
 data, live = load_data()
@@ -108,9 +111,11 @@ c4.metric("Open low-stock alerts", kpi["open_alerts"])
 left, right = st.columns(2)
 with left:
     st.subheader("Gross revenue by menu item")
-    st.plotly_chart(px.bar(data["by_item"], x="item_name", y="gross_revenue",
-                           color="item_name", legend_title=None,
-                           labels={"gross_revenue": "$", "item_name": ""}), use_container_width=True)
+    fig_items = px.bar(data["by_item"], x="item_name", y="gross_revenue",
+                       color="item_name",
+                       labels={"gross_revenue": "$", "item_name": ""})
+    fig_items.update_layout(showlegend=False)
+    st.plotly_chart(fig_items, use_container_width=True)
     st.subheader("Paid revenue by day")
     st.plotly_chart(px.line(data["by_day"], x="order_day", y="amount_paid", markers=True), use_container_width=True)
 with right:
