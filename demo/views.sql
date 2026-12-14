@@ -90,8 +90,8 @@ FROM preparation_assignment pa
 JOIN employee e ON e.employee_id = pa.employee_id
 JOIN employment_history h ON h.employee_id = e.employee_id
   AND UPPER(h.employment_status) = 'ACTIVE'
-  AND h.start_date <= DATE(pa.assignment_timestamp)
-  AND (h.end_date IS NULL OR h.end_date >= DATE(pa.assignment_timestamp))
+  AND h.start_date <= DATE(pa.prepared_at)
+  AND (h.end_date IS NULL OR h.end_date >= DATE(pa.prepared_at))
 JOIN job_role r ON r.role_id = h.role_id
 GROUP BY e.employee_id, e.first_name, e.last_name, r.role_name;
 
