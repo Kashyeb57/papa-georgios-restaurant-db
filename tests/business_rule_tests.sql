@@ -54,7 +54,7 @@ DELIMITER ;
 -- (errno 4025) on MySQL 8.4 -- confirmed by run 49200415002's K1 row --
 -- trigger SIGNALs are 45000. p_sqlstate may list several accepted codes.
 DELIMITER $$
-CREATE PROCEDURE verify_case(IN p_test VARCHAR(80), IN p_sql TEXT, IN p_sqlstate VARCHAR(5))
+CREATE PROCEDURE verify_case(IN p_test VARCHAR(80), IN p_sql TEXT, IN p_sqlstate VARCHAR(32))
 BEGIN
   DECLARE v_msg VARCHAR(480) DEFAULT '';
   DECLARE v_state VARCHAR(5) DEFAULT '';
