@@ -55,18 +55,18 @@ CALL try_case('C2 chef with expired cert makes sushi', "INSERT INTO preparation_
 CALL try_case('C3 cook makes plain pizza', "INSERT INTO preparation_assignment VALUES (3,4,2,'2026-10-14 19:10:00')", TRUE);
 CALL try_case('C4 cook makes sushi', "INSERT INTO preparation_assignment VALUES (4,3,2,'2026-10-14 19:10:00')", FALSE);
 CALL try_case('C5 manager makes pizza', "INSERT INTO preparation_assignment VALUES (5,4,4,'2026-10-14 19:10:00')", FALSE);
--- K0-K2/K5 use a FRESH order (3) with fresh rating ids, so the only thing
--- that can reject K1 is the score CHECK (not a duplicate PK/order).
-INSERT INTO customer_order VALUES (3,1,'2026-10-16 18:00:00');
-CALL try_case('K0 first rating accepted', "INSERT INTO order_rating VALUES (10,3,5,4)", TRUE);
-CALL try_case('K1 rating 6 rejected by score CHECK', "INSERT INTO order_rating VALUES (11,3,6,5)", FALSE);
+-- K0-K2/K5 use a FRESH order (7; 1-3 are taken above) with fresh rating
+-- ids, so the only thing that can reject K1 is the score CHECK.
+INSERT INTO customer_order VALUES (7,1,'2026-10-16 18:00:00');
+CALL try_case('K0 first rating accepted', "INSERT INTO order_rating VALUES (10,7,5,4)", TRUE);
+CALL try_case('K1 rating 6 rejected by score CHECK', "INSERT INTO order_rating VALUES (11,7,6,5)", FALSE);
 CALL try_case('K2 BITCOIN payment rejected', "INSERT INTO payment VALUES (9,1,'BITCOIN',1.00,'2026-10-14 18:30:00')", FALSE);
 CALL try_case('K3 self-supervision rejected', "INSERT INTO employee_supervisor VALUES (1,1)", FALSE);
 CALL try_case('K4 size not offered for item rejected', "INSERT INTO order_line VALUES (9,1,1,2,1,9.99)", FALSE);
 CALL try_case('F1 delete order with lines blocked', "DELETE FROM customer_order WHERE order_id=1", FALSE);
 CALL try_case('S1 low stock opens alert', "INSERT INTO supply_category VALUES (1,'Dough (food)')", TRUE);
 CALL try_case('S1b', "INSERT INTO supply VALUES (1,1,'Dough ball',30,40)", TRUE);
-CALL try_case('K5 second rating for same order rejected', "INSERT INTO order_rating VALUES (12,3,4,4)", FALSE);
+CALL try_case('K5 second rating for same order rejected', "INSERT INTO order_rating VALUES (12,7,4,4)", FALSE);
 CALL try_case('K6 supply without category rejected', "INSERT INTO supply VALUES (5,NULL,'Napkins',10,5)", FALSE);
 CALL try_case('J1 hourly assistant manager rejected', "INSERT INTO job_role VALUES (9,'Assistant Manager','HOURLY')", FALSE);
 CALL try_case('J2 duplicate role name rejected', "INSERT INTO job_role VALUES (10,'Chef','SALARIED')", FALSE);
