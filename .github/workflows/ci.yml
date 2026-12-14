@@ -41,7 +41,7 @@ jobs:
           # Expected total comes from the test file itself (try_case calls),
           # not a hard-coded number. mysql -t prints bordered rows
           # (| 1 | name | exp | act | PASS | ...), so count PASS/FAIL cells.
-          expected=$(grep -c "CALL try_case" tests/business_rule_tests.sql || true)
+          expected=$(grep -Ec "CALL (try_case|verify_case)\(" tests/business_rule_tests.sql || true)
           passes=$(grep -cE '\| PASS[[:space:]]*\|' test-output.txt || true)
           fails=$(grep -cE '\| FAIL[[:space:]]*\|' test-output.txt || true)
           echo "business-rule tests: PASS=$passes FAIL=$fails (expected PASS=$expected FAIL=0)"
