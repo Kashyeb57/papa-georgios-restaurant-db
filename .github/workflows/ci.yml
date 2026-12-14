@@ -21,6 +21,12 @@ jobs:
       - uses: actions/checkout@v5
       - name: Build schema
         run: |
+          # Wait for the service to accept connections (health-check can pass
+          # before the server is ready; run 49188484141 hit ERROR 2013 here).
+          for i in $(seq 1 30); do
+            if mysql --port=${{ job.services.mysql.ports[3306] }} -h127.0.0.1 -uroot -ptestroot -N -e "SELECT 1" >/dev/null 2>&1; then break; fi
+            echo "waiting for MySQL... ($i)"; sleep 2;
+          done
           mysql --port=${{ job.services.mysql.ports[3306] }} -h127.0.0.1 -uroot -ptestroot \
             < sql/Papa_Georgios.sql
       - name: Build demo views + seed (+ analytics layer) so every demo file is CI-built
