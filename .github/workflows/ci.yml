@@ -29,14 +29,11 @@ jobs:
           done
           mysql --port=${{ job.services.mysql.ports[3306] }} -h127.0.0.1 -uroot -ptestroot \
             < sql/Papa_Georgios.sql
-      - name: Build demo views + seed (+ analytics layer) so every demo file is CI-built
-        run: |
-          M="mysql --port=${{ job.services.mysql.ports[3306] }} -h127.0.0.1 -uroot -ptestroot"
-          $M < demo/views.sql
-          $M < demo/seed_demo.sql
-          $M < demo/analytics.sql
       - name: Run business-rule tests (count derived from the test file)
         run: |
+          # Tests run on the schema-only DB by design: the file inserts its
+          # own roles (1,'Chef',...) which collide with the demo seed's
+          # natural keys (run 49188562342: ERROR 1062 role_name 'Chef').
           mysql --port=${{ job.services.mysql.ports[3306] }} -h127.0.0.1 -uroot -ptestroot -t \
             < tests/business_rule_tests.sql | tee test-output.txt
       - name: Assert every counted test PASSes (fail the build otherwise)
@@ -51,3 +48,11 @@ jobs:
           if [ "$passes" -ne "$expected" ] || [ "$fails" -ne 0 ]; then
             echo "::error::business-rule tests did not pass $expected/$expected"; tail -n 40 test-output.txt; exit 1;
           fi
+      - name: Build demo views + seed + analytics on a fresh DB (every demo file CI-built)
+        run: |
+          M="mysql --port=${{ job.services.mysql.ports[3306] }} -h127.0.0.1 -uroot -ptestroot"
+          $M -e "DROP DATABASE IF EXISTS pg_restaurant;"
+          $M < sql/Papa_Georgios.sql
+          $M < demo/views.sql
+          $M < demo/seed_demo.sql
+          $M < demo/analytics.sql
