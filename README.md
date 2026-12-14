@@ -67,9 +67,23 @@ Keys and CHECK constraints handle the simple rules. The rest are handled by 32 t
 - **Inventory:** when stock drops below its reorder threshold, a trigger opens a low-stock alert, and it resolves after restocking.
 - **History:** foreign keys block deletes instead of cascading, so orders, payments and preparation records can't disappear by accident.
 
+## Analytics layer
+
+[`demo/analytics.sql`](demo/analytics.sql) turns the course schema into a data project: CTE and window-function queries over the demo views, CI-built on every push.
+
+- **Revenue by day part** (`v_revenue_by_daypart`): lunch/afternoon/dinner/late buckets with revenue share and rank.
+- **Customer repeat rate** (`v_customer_repeat`, `v_repeat_summary`): orders per customer, 2nd-order timing via `ROW_NUMBER`, headline repeat %.
+- **Top items** (`v_top_items_revenue`): units, gross revenue, revenue share and cumulative share. Honest label: the schema stores no food cost, so this is revenue contribution, **not** profit margin — no cost is invented.
+- **Promotion effect** (`v_promo_lift`, `v_promo_category_econ`): avg ticket/lines with vs without a discount, and discount share by deal category. Association, not causal proof.
+- Plus worked examples E1–E5, including a trailing-7-day rolling revenue series (`LAG` + window `SUM`).
+
+## Scale and indexes (100k orders)
+
+[`demo/scale_generate.py`](demo/scale_generate.py) deterministically generates ~100k fictional orders (≈200k lines/payments, seed 42) honouring the real promo windows and menu prices; output `demo/scale_load.sql` is gitignored/regenerable. [`demo/scale_indexes.sql`](demo/scale_indexes.sql) is the benchmark script: five `EXPLAIN` queries run **before** adding secondary indexes on `customer_order(order_timestamp)`, `customer_order(customer_id, order_timestamp)`, `payment(payment_timestamp, payment_method)` and `order_line(menu_item_id)`, then re-run after. The graded core still ships only PK/FK indexes; these are a documented extension, not a rewrite.
+
 ## Tests
 
-`tests/business_rule_tests.sql` holds **61 accept/reject cases** for the rules above — **61/61 PASS**, verified locally on MySQL and re-run by GitHub Actions on every push ([CI workflow](.github/workflows/ci.yml)). The test file inserts its own sample data, so run it against a test server:
+`tests/business_rule_tests.sql` holds **61 accept/reject cases** for the rules above — **61/61 PASS**, verified locally on MySQL and re-run by GitHub Actions on every push ([CI workflow](.github/workflows/ci.yml); the expected count is derived from the test file, not hard-coded). The test file inserts its own sample data, so run it against a test server:
 
 ```powershell
 mysql -u root -p -t < tests/business_rule_tests.sql
@@ -84,18 +98,29 @@ erd/Papa_Georgios_ERD.mwb          MySQL Workbench model
 erd/papa_georgios_erd.png          the ERD as an image
 docs/Restaurant_Fact_Sheet.xlsx    business facts, rules, cardinalities and the 3NF review
 docs/architecture.html             architecture diagram source (regen: python demo/capture_assets.py)
+demo/analytics.sql                 CTE + window-function analytics (day part, repeat rate, top items, promo lift)
+demo/scale_generate.py             deterministic ~100k-order generator (output gitignored)
+demo/scale_indexes.sql             secondary indexes + EXPLAIN before/after benchmark
+demo/init_dashboard_user.sql       read-only pg_dashboard user (dashboard no longer uses root)
 demo/                              portfolio extension: seed, views, dashboard guide, 3D, Blender, OBS script
-dashboard/                         Streamlit KPI dashboard (reads demo views; labelled fallback without a DB)
+dashboard/                         Streamlit KPI dashboard, pinned deps (reads demo views; labelled fallback without a DB)
 docker-compose.yml                 one-command demo: MySQL + Adminer + dashboard (localhost only)
-.github/workflows/ci.yml           schema build + 61 tests on every push / PR
+.github/workflows/ci.yml           schema + views/seed/analytics build + tests on every push / PR
 ```
 
 ## Design notes
 
 - **3NF:** every non-key column depends on the whole key and nothing else. For example, `order_rating` reaches the customer through the order instead of storing `customer_id` a second time.
 - **Bridge tables** handle the many-to-many relationships, such as employees and certifications, vendors and supplies, and items and their sizes.
-- **Out of scope:** refunds and redeeming the $10 coupon at checkout. The case study only asks for the coupon to be issued.
 - **One known limit:** MySQL can't require an order to have at least one line, because the order row has to exist before its lines are added. That rule is documented in the fact sheet instead.
+
+## Roadmap (deliberately not in the graded core)
+
+These were scoped as a separate, reviewable next step rather than folded into the course schema:
+
+- **AUTO_INCREMENT + `place_order` procedure:** migrate surrogate keys to `AUTO_INCREMENT` behind a compatibility view, and add one transactional procedure that writes order + lines + discounts atomically.
+- **Finish the money flow:** tax, tips, refunds and coupon redemption at checkout, with the order total persisted on the order row (today totals are computed in `v_order_totals`). The case study only required coupon issuance, hence the current scope.
+- **Cost-based margin:** add a real ingredient-cost table so "margin" can replace the revenue-share proxy in `v_top_items_revenue`.
 
 ## Author
 

@@ -14,10 +14,11 @@ services:
       - "127.0.0.1:3307:3306"
     volumes:
       - dbdata:/var/lib/mysql
-      # Init order is alphabetical: schema -> views -> seed.
+      # Init order is alphabetical: schema -> views -> seed -> dashboard user.
       - ./sql/Papa_Georgios.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
       - ./demo/views.sql:/docker-entrypoint-initdb.d/02_views.sql:ro
       - ./demo/seed_demo.sql:/docker-entrypoint-initdb.d/03_seed.sql:ro
+      - ./demo/init_dashboard_user.sql:/docker-entrypoint-initdb.d/04_dashboard_user.sql:ro
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-p${DB_PASS:-demo_only}"]
       interval: 5s
@@ -40,8 +41,9 @@ services:
     environment:
       DB_HOST: db
       DB_PORT: "3306"
-      DB_USER: root
-      DB_PASS: "${DB_PASS:-demo_only}"
+      # Read-only dashboard account (demo/init_dashboard_user.sql), NOT root.
+      DB_USER: pg_dashboard
+      DB_PASS: "${DB_DASH_PASS:-demo_only}"
       DB_NAME: pg_restaurant
     ports:
       - "127.0.0.1:8501:8501"

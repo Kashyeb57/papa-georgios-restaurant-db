@@ -18,22 +18,30 @@ jobs:
           --health-cmd="mysqladmin ping -h localhost -ptestroot"
           --health-interval=5s --health-timeout=3s --health-retries=20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Build schema
         run: |
           mysql --port=${{ job.services.mysql.ports[3306] }} -h127.0.0.1 -uroot -ptestroot \
             < sql/Papa_Georgios.sql
-      - name: Run 61 business-rule tests
+      - name: Build demo views + seed (+ analytics layer) so every demo file is CI-built
+        run: |
+          M="mysql --port=${{ job.services.mysql.ports[3306] }} -h127.0.0.1 -uroot -ptestroot"
+          $M < demo/views.sql
+          $M < demo/seed_demo.sql
+          $M < demo/analytics.sql
+      - name: Run business-rule tests (count derived from the test file)
         run: |
           mysql --port=${{ job.services.mysql.ports[3306] }} -h127.0.0.1 -uroot -ptestroot -t \
             < tests/business_rule_tests.sql | tee test-output.txt
-      - name: Assert 61/61 PASS (fail the build otherwise)
+      - name: Assert every counted test PASSes (fail the build otherwise)
         run: |
-          # mysql -t prints a bordered table (| 1 | name | exp | act | PASS | ...).
-          # Count result cells, not tabs. Verified against run 49162326815 (61|61, zero FAIL).
+          # Expected total comes from the test file itself (try_case calls),
+          # not a hard-coded number. mysql -t prints bordered rows
+          # (| 1 | name | exp | act | PASS | ...), so count PASS/FAIL cells.
+          expected=$(grep -c "CALL try_case" tests/business_rule_tests.sql || true)
           passes=$(grep -cE '\| PASS[[:space:]]*\|' test-output.txt || true)
           fails=$(grep -cE '\| FAIL[[:space:]]*\|' test-output.txt || true)
-          echo "business-rule tests: PASS=$passes FAIL=$fails (expected PASS=61 FAIL=0)"
-          if [ "$passes" -ne 61 ] || [ "$fails" -ne 0 ]; then
-            echo "::error::business-rule tests did not pass 61/61"; tail -n 40 test-output.txt; exit 1;
+          echo "business-rule tests: PASS=$passes FAIL=$fails (expected PASS=$expected FAIL=0)"
+          if [ "$passes" -ne "$expected" ] || [ "$fails" -ne 0 ]; then
+            echo "::error::business-rule tests did not pass $expected/$expected"; tail -n 40 test-output.txt; exit 1;
           fi

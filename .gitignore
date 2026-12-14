@@ -5,6 +5,7 @@ Thumbs.db
 # local secrets / runtime output (never commit)
 .env
 demo/test-output.txt
+demo/scale_load.sql
 **/__pycache__/
 *.pyc
 flythrough/
