@@ -72,8 +72,16 @@ jobs:
           check "loyalty rewards issued" "$rewards" "1"
           alerts=$($M -e "SELECT COUNT(*) FROM pg_restaurant.v_open_stock_alerts;")
           check "open stock alerts" "$alerts" "2"
+          # Discount reconciliation: v_revenue_by_item must not double-count.
+          # View total must equal the raw order_line_promotion sum (both 4.00
+          # on the seed: two $2.00 wings coupons).
+          view_disc=$($M -e "SELECT COALESCE(SUM(item_discount_amount),0) FROM pg_restaurant.v_revenue_by_item;")
+          raw_disc=$($M -e "SELECT COALESCE(SUM(discount_applied),0) FROM pg_restaurant.order_line_promotion;")
+          if [ "$(echo "$view_disc == $raw_disc" | bc -l)" != "1" ]; then
+            echo "::error::item discount mismatch: view=$view_disc raw=$raw_disc"; fail=1
+          fi
           if [ "$fail" -ne 0 ]; then exit 1; fi
-          echo "demo-seed post-state OK (balances=$bal rewards=$rewards open_alerts=$alerts)"
+          echo "demo-seed post-state OK (balances=$bal rewards=$rewards open_alerts=$alerts item_discount=$view_disc)"
 
   dashboard-smoke:
     runs-on: ubuntu-latest
@@ -84,19 +92,9 @@ jobs:
           python-version: "3.12"
       - name: Install pinned dashboard deps
         run: pip install -r dashboard/requirements.txt
-      - name: Compile + exercise chart constructors (catches bad px kwargs)
+      - name: Execute the real dashboard via Streamlit AppTest
+        # Runs dashboard/app.py itself in fallback mode: a bad Plotly kwarg
+        # (the original legend_title crash) or wrong KPI in app.py fails here.
         run: |
-          python -m py_compile dashboard/app.py
-          python - <<'PY'
-          import pandas as pd
-          import plotly.express as px
-          by_item = pd.DataFrame([("Pepperoni Pizza", 3, 50.97)], columns=["item_name", "units_sold", "gross_revenue"])
-          fig = px.bar(by_item, x="item_name", y="gross_revenue", color="item_name",
-                       labels={"gross_revenue": "$", "item_name": ""})
-          fig.update_layout(showlegend=False)
-          assert fig.data, "bar chart produced no traces"
-          line = px.line(pd.DataFrame([("2026-10-14", 58.55)], columns=["order_day", "amount_paid"]),
-                         x="order_day", y="amount_paid", markers=True)
-          assert line.data, "line chart produced no traces"
-          print("dashboard chart smoke OK")
-          PY
+          pip install pytest
+          python -m pytest dashboard/test_app.py -q

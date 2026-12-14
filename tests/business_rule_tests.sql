@@ -30,15 +30,45 @@ DELIMITER $$
 CREATE PROCEDURE try_case(IN p_test VARCHAR(80), IN p_sql TEXT, IN p_should_pass BOOLEAN)
 BEGIN
   DECLARE v_msg VARCHAR(200) DEFAULT '';
+  DECLARE v_state VARCHAR(5) DEFAULT '';
   DECLARE v_ok BOOLEAN DEFAULT TRUE;
   BEGIN
     DECLARE CONTINUE HANDLER FOR SQLEXCEPTION
-    BEGIN GET DIAGNOSTICS CONDITION 1 v_msg = MESSAGE_TEXT; SET v_ok = FALSE; END;
+    BEGIN
+      -- Record SQLSTATE + message: a reject must fail for the RIGHT reason,
+      -- not just any exception. Detail column keeps both for the report.
+      GET DIAGNOSTICS CONDITION 1 v_state = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT;
+      SET v_ok = FALSE;
+    END;
     SET @case_sql = p_sql; PREPARE case_stmt FROM @case_sql; EXECUTE case_stmt; DEALLOCATE PREPARE case_stmt;
   END;
   INSERT INTO test_result (test, expected, actual, result, detail)
   VALUES (p_test, IF(p_should_pass,'accept','reject'), IF(v_ok,'accept','reject'),
-          IF(v_ok = p_should_pass,'PASS','FAIL'), v_msg);
+          IF(v_ok = p_should_pass,'PASS','FAIL'),
+          IF(v_ok, '', CONCAT('[', v_state, '] ', v_msg)));
+END$$
+DELIMITER ;
+-- verify_case: like try_case but ALSO requires the rejection's SQLSTATE to
+-- match -- proves the intended constraint fired, not an incidental error
+-- (duplicate PK 23000, FK 1452, ...). CHECK violations are 3819, trigger
+-- SIGNALs are 45000, enum/CHECK on payment method is 3819.
+DELIMITER $$
+CREATE PROCEDURE verify_case(IN p_test VARCHAR(80), IN p_sql TEXT, IN p_sqlstate VARCHAR(5))
+BEGIN
+  DECLARE v_msg VARCHAR(200) DEFAULT '';
+  DECLARE v_state VARCHAR(5) DEFAULT '';
+  DECLARE v_ok BOOLEAN DEFAULT FALSE;
+  BEGIN
+    DECLARE CONTINUE HANDLER FOR SQLEXCEPTION
+    BEGIN GET DIAGNOSTICS CONDITION 1 v_state = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT; SET v_ok = TRUE; END;
+    SET @case_sql = p_sql; PREPARE case_stmt FROM @case_sql; EXECUTE case_stmt; DEALLOCATE PREPARE case_stmt;
+  END;
+  -- PASS only when the statement failed with EXACTLY the expected SQLSTATE.
+  -- If it unexpectedly succeeded, v_ok stays FALSE and this records FAIL.
+  INSERT INTO test_result (test, expected, actual, result, detail)
+  VALUES (p_test, CONCAT('reject ', p_sqlstate), IF(v_ok, CONCAT('rejected ', v_state), 'accept'),
+          IF(v_ok AND v_state = p_sqlstate,'PASS','FAIL'),
+          IF(v_ok AND v_state = p_sqlstate, '', CONCAT('got [', v_state, '] ', v_msg)));
 END$$
 DELIMITER ;
 CALL try_case('P1 whole-order promo in dates', "INSERT INTO order_promotion VALUES (1,1,3.00)", TRUE);
@@ -55,11 +85,13 @@ CALL try_case('C2 chef with expired cert makes sushi', "INSERT INTO preparation_
 CALL try_case('C3 cook makes plain pizza', "INSERT INTO preparation_assignment VALUES (3,4,2,'2026-10-14 19:10:00')", TRUE);
 CALL try_case('C4 cook makes sushi', "INSERT INTO preparation_assignment VALUES (4,3,2,'2026-10-14 19:10:00')", FALSE);
 CALL try_case('C5 manager makes pizza', "INSERT INTO preparation_assignment VALUES (5,4,4,'2026-10-14 19:10:00')", FALSE);
--- K0-K2/K5 use a FRESH order (7; 1-3 are taken above) with fresh rating
--- ids, so the only thing that can reject K1 is the score CHECK.
-INSERT INTO customer_order VALUES (7,1,'2026-10-16 18:00:00');
+-- K0-K2/K5 use FRESH orders (7 and 8; 1-3 are taken above) with fresh
+-- rating ids. K1 gets its OWN unrated order (8): order_rating.order_id is
+-- UNIQUE, so rating order 7 a second time would ALSO reject K1 -- the
+-- score CHECK must be the only thing that can reject it.
+INSERT INTO customer_order VALUES (7,1,'2026-10-16 18:00:00'),(8,1,'2026-10-16 18:05:00');
 CALL try_case('K0 first rating accepted', "INSERT INTO order_rating VALUES (10,7,5,4)", TRUE);
-CALL try_case('K1 rating 6 rejected by score CHECK', "INSERT INTO order_rating VALUES (11,7,6,5)", FALSE);
+CALL verify_case('K1 rating 6 rejected by score CHECK', "INSERT INTO order_rating VALUES (11,8,6,5)", '3819');
 CALL try_case('K2 BITCOIN payment rejected', "INSERT INTO payment VALUES (9,1,'BITCOIN',1.00,'2026-10-14 18:30:00')", FALSE);
 CALL try_case('K3 self-supervision rejected', "INSERT INTO employee_supervisor VALUES (1,1)", FALSE);
 CALL try_case('K4 size not offered for item rejected', "INSERT INTO order_line VALUES (9,1,1,2,1,9.99)", FALSE);

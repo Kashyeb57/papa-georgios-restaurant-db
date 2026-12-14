@@ -36,16 +36,50 @@ EXPLAIN SELECT HOUR(order_timestamp) AS hr, COUNT(*) FROM customer_order
 WHERE order_timestamp >= '2026-10-01 00:00:00' AND order_timestamp < '2026-11-01 00:00:00'
 GROUP BY HOUR(order_timestamp);
 
+-- A2) Same five queries with EXPLAIN ANALYZE for BEFORE timings.
+EXPLAIN ANALYZE SELECT DATE(o.order_timestamp) AS day, COUNT(*) AS orders, SUM(p.amount) AS paid
+FROM customer_order o JOIN payment p ON p.order_id = o.order_id
+WHERE o.order_timestamp >= '2026-10-01 00:00:00' AND o.order_timestamp < '2026-11-01 00:00:00'
+GROUP BY DATE(o.order_timestamp);
+
+EXPLAIN ANALYZE SELECT order_id, order_timestamp FROM customer_order
+WHERE customer_id = 1500 ORDER BY order_timestamp DESC LIMIT 20;
+
+EXPLAIN ANALYZE SELECT payment_method, SUM(amount) AS total, COUNT(*) AS n FROM payment
+WHERE payment_timestamp >= '2026-10-01 00:00:00' AND payment_timestamp < '2026-11-01 00:00:00'
+GROUP BY payment_method;
+
+EXPLAIN ANALYZE SELECT SUM(quantity), SUM(quantity * unit_price_at_order)
+FROM order_line WHERE menu_item_id = 101;
+
+EXPLAIN ANALYZE SELECT HOUR(order_timestamp) AS hr, COUNT(*) FROM customer_order
+WHERE order_timestamp >= '2026-10-01 00:00:00' AND order_timestamp < '2026-11-01 00:00:00'
+GROUP BY HOUR(order_timestamp);
+
 -- =====================================================================
 -- B) Secondary indexes (the "after" state)
 -- =====================================================================
 -- Time-range + customer indexes for the two fact tables, plus the
 -- order_line item lookup. order_line.order_id already gets an index from
 -- its FK, so it is intentionally not duplicated here.
-DROP INDEX IF EXISTS idx_co_order_ts ON customer_order;
-DROP INDEX IF EXISTS idx_co_customer_ts ON customer_order;
-DROP INDEX IF EXISTS idx_pay_ts_method ON payment;
-DROP INDEX IF EXISTS idx_ol_item ON order_line;
+-- NOTE: MySQL 8.4 has no DROP INDEX IF EXISTS; guard via information_schema
+-- + prepared dynamic DDL so this script is safely re-runnable.
+SET @i := (SELECT COUNT(*) FROM information_schema.STATISTICS
+           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'customer_order' AND INDEX_NAME = 'idx_co_order_ts');
+SET @s := IF(@i > 0, 'DROP INDEX idx_co_order_ts ON customer_order', 'SELECT 1');
+PREPARE stmt FROM @s; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @i := (SELECT COUNT(*) FROM information_schema.STATISTICS
+           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'customer_order' AND INDEX_NAME = 'idx_co_customer_ts');
+SET @s := IF(@i > 0, 'DROP INDEX idx_co_customer_ts ON customer_order', 'SELECT 1');
+PREPARE stmt FROM @s; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @i := (SELECT COUNT(*) FROM information_schema.STATISTICS
+           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'payment' AND INDEX_NAME = 'idx_pay_ts_method');
+SET @s := IF(@i > 0, 'DROP INDEX idx_pay_ts_method ON payment', 'SELECT 1');
+PREPARE stmt FROM @s; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+SET @i := (SELECT COUNT(*) FROM information_schema.STATISTICS
+           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'order_line' AND INDEX_NAME = 'idx_ol_item');
+SET @s := IF(@i > 0, 'DROP INDEX idx_ol_item ON order_line', 'SELECT 1');
+PREPARE stmt FROM @s; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 CREATE INDEX idx_co_order_ts      ON customer_order (order_timestamp);
 CREATE INDEX idx_co_customer_ts   ON customer_order (customer_id, order_timestamp);
@@ -57,9 +91,29 @@ CREATE INDEX idx_ol_item          ON order_line (menu_item_id);
 -- idx_co_customer_ts serves Q2 without touching the table for the key part.
 
 -- =====================================================================
--- C) Re-run A) EXPLAINs -- expect type=range/ref, rows << table size
+-- C) Re-run the SAME five queries with EXPLAIN ANALYZE (actual timings)
 -- =====================================================================
--- (Paste the five EXPLAIN outputs from A and C side by side when reporting.)
+-- (Compare A vs C: type ALL -> range/ref, and record the actual
+--  execution times in benchmarks/BENCHMARK.md.)
+EXPLAIN ANALYZE SELECT DATE(o.order_timestamp) AS day, COUNT(*) AS orders, SUM(p.amount) AS paid
+FROM customer_order o JOIN payment p ON p.order_id = o.order_id
+WHERE o.order_timestamp >= '2026-10-01 00:00:00' AND o.order_timestamp < '2026-11-01 00:00:00'
+GROUP BY DATE(o.order_timestamp);
+
+EXPLAIN ANALYZE SELECT order_id, order_timestamp FROM customer_order
+WHERE customer_id = 1500 ORDER BY order_timestamp DESC LIMIT 20;
+
+EXPLAIN ANALYZE SELECT payment_method, SUM(amount) AS total, COUNT(*) AS n FROM payment
+WHERE payment_timestamp >= '2026-10-01 00:00:00' AND payment_timestamp < '2026-11-01 00:00:00'
+GROUP BY payment_method;
+
+EXPLAIN ANALYZE SELECT SUM(quantity), SUM(quantity * unit_price_at_order)
+FROM order_line WHERE menu_item_id = 101;
+
+EXPLAIN ANALYZE SELECT HOUR(order_timestamp) AS hr, COUNT(*) FROM customer_order
+WHERE order_timestamp >= '2026-10-01 00:00:00' AND order_timestamp < '2026-11-01 00:00:00'
+GROUP BY HOUR(order_timestamp);
+
 SHOW INDEX FROM customer_order;
 SHOW INDEX FROM payment;
 SHOW INDEX FROM order_line;

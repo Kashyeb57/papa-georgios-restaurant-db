@@ -44,11 +44,13 @@ SELECT m.menu_item_id, m.item_name,
        SUM(l.quantity * l.unit_price_at_order) - COALESCE(SUM(lp_agg.item_discount), 0) AS net_revenue
 FROM order_line l
 JOIN menu_item m ON m.menu_item_id = l.menu_item_id
+-- Group discounts PER ORDER LINE first: joining a per-item subquery back
+-- onto every line would multiply each discount by the item's line count.
 LEFT JOIN (
-    SELECT l2.menu_item_id, SUM(lp.discount_applied) AS item_discount
+    SELECT l2.order_line_id, SUM(lp.discount_applied) AS item_discount
     FROM order_line_promotion lp JOIN order_line l2 USING (order_line_id)
-    GROUP BY l2.menu_item_id
-) lp_agg ON lp_agg.menu_item_id = l.menu_item_id
+    GROUP BY l2.order_line_id
+) lp_agg ON lp_agg.order_line_id = l.order_line_id
 GROUP BY m.menu_item_id, m.item_name;
 
 -- Revenue by day (cash basis: payment date, not order date, so late-night

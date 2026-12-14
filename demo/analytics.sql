@@ -164,17 +164,19 @@ SELECT * FROM v_repeat_summary;
 SELECT item_name, gross_revenue, revenue_share_pct, cumulative_share_pct
 FROM v_top_items_revenue ORDER BY revenue_rank LIMIT 3;
 
--- E5: Running 7-day paid revenue sparkline data (LAG + rolling SUM window).
+-- E5: Running 7-CALENDAR-day paid revenue (cash basis via v_revenue_by_day).
+-- RANGE over a numeric day index (TO_DAYS) so missing days still count as
+-- days -- ROWS BETWEEN 6 PRECEDING would silently span >7 calendar days.
 WITH daily AS (
-    SELECT DATE(order_timestamp) AS order_day, SUM(amount_paid) AS paid
-    FROM v_order_totals GROUP BY DATE(order_timestamp)
+    SELECT order_day, amount_paid AS paid, TO_DAYS(order_day) AS day_num
+    FROM v_revenue_by_day
 )
 SELECT order_day, paid,
-       LAG(paid) OVER (ORDER BY order_day) AS prev_day_paid,
-       ROUND(100 * (paid - LAG(paid) OVER (ORDER BY order_day))
-             / NULLIF(LAG(paid) OVER (ORDER BY order_day), 0), 2) AS day_change_pct,
-       SUM(paid) OVER (ORDER BY order_day ROWS BETWEEN 6 PRECEDING AND CURRENT ROW) AS trailing_7d_paid
-FROM daily ORDER BY order_day;
+       LAG(paid) OVER (ORDER BY day_num) AS prev_day_paid,
+       ROUND(100 * (paid - LAG(paid) OVER (ORDER BY day_num))
+             / NULLIF(LAG(paid) OVER (ORDER BY day_num), 0), 2) AS day_change_pct,
+       SUM(paid) OVER (ORDER BY day_num RANGE BETWEEN 6 PRECEDING AND CURRENT ROW) AS trailing_7d_paid
+FROM daily ORDER BY day_num;
 
 -- =====================================================================
 -- 6) RFM customer segmentation (NTILE quintiles + rule CASE)
@@ -197,10 +199,13 @@ rfm AS (
     GROUP BY t.customer_id
 ),
 scored AS (
+    -- Recency is INVERTED vs the others: fewer days since last order = better,
+    -- so it sorts DESC (5 = ~0 days ago). customer_id is a deterministic
+    -- tiebreak so equal values never split quintiles arbitrarily run-to-run.
     SELECT customer_id, recency_days, frequency_orders, monetary_paid,
-           NTILE(5) OVER (ORDER BY recency_days ASC) AS r_quintile,        -- 5 = most recent
-           NTILE(5) OVER (ORDER BY frequency_orders ASC) AS f_quintile,    -- 5 = most frequent
-           NTILE(5) OVER (ORDER BY monetary_paid ASC) AS m_quintile        -- 5 = highest spend
+           NTILE(5) OVER (ORDER BY recency_days DESC, customer_id) AS r_quintile,      -- 5 = most recent
+           NTILE(5) OVER (ORDER BY frequency_orders ASC, customer_id) AS f_quintile,   -- 5 = most frequent
+           NTILE(5) OVER (ORDER BY monetary_paid ASC, customer_id) AS m_quintile       -- 5 = highest spend
     FROM rfm
 )
 SELECT customer_id, recency_days, frequency_orders, monetary_paid,

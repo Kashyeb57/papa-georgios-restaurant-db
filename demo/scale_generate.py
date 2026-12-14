@@ -1,40 +1,84 @@
 """Deterministic scale generator: ~100k fictional orders for Papa Georgios.
 
 Emits demo/scale_load.sql (gitignored: large, regenerable). Run:
-    python demo/scale_generate.py [--orders 100000] [--seed 42]
+    python demo/scale_generate.py [--orders 100000] [--customers 10000] [--seed 42]
 Then load AFTER sql/Papa_Georgios.sql (or after the small seed):
     mysql -u root -p < demo/scale_load.sql
 
-Design notes (honest demo data, NOT real sales):
+Design notes (honest demo data, NOT real sales -- patterns are the
+generator's documented assumptions, not market findings):
 - Uses the seed menu (items 101-108, sizes/prices in demo/seed_demo.sql) and
-  existing promotions 101-103 so trigger rules hold (promo dates must cover
-  the order date window; item coupon 102 only on item 105).
-- Customers 1001.. are created here (2,000 synthetic customers) so repeat-rate
-  analytics are meaningful. Orders span 2025-01-01..2026-12-31 with a lunch/
-  dinner bimodal hour mix, 1-4 lines/order, qty 1-2, ~25% promo attach.
-- Payments always equal gross minus discounts (settled orders only).
+  promotions 101-103 so trigger rules hold (item coupon 102 only on item 105).
+  NOTE: the seed creates 101-103 for Oct 2026 only, so the load pre-pends
+  UPDATEs widening their windows to 2025-01-01..2026-12-31 BEFORE the
+  generator's own rows insert (keeps ~25% promo attach spread over 2 years
+  instead of confounded into one month). Run the load on a fresh DB where
+  seed promos 101-103 still hold their seeded values.
+- Customers 1001.. default 10,000 with explicit behaviour mix in
+  customer_pool(): 35% one-time, 30% occasional, 20% regular, 10% loyal,
+  5% high-value. Orders span 2025-01-01..2026-12-31, lunch/dinner bimodal,
+  weekends weighted up, 1-4 lines/order, qty 1-3, popular items weighted.
+- Money is Decimal end-to-end (no float rounding drift). Payments always
+  equal gross minus discounts (settled orders only). Each order also gets
+  a 4-stage status history (MAKING->BAKING->PREPARING->ON_THE_WAY) at
+  +10/+20/+30/+40 minutes so kitchen-stage analytics have data.
 - No preparation_assignment rows are generated: certified-dish triggers would
-  need staffing realism we do not claim. Analytics here use orders/lines/
-  payments/promotions only.
+  need staffing realism we do not claim.
+- Foreign-key checks stay ON: rows emit in dependency order (customers ->
+  orders -> lines -> promos -> payments -> status), so the 100k load is
+  itself an integrity proof.
 - IDs are high ranges (orders 100000+, lines 100000+, payments 100000+) to
-  avoid colliding with the small demo seed (101+) or the 61-test file (1..).
+  avoid colliding with the small demo seed (101+) or the test file (1..).
 """
 import argparse
 import random
 from datetime import datetime, timedelta
+from decimal import Decimal, ROUND_HALF_UP
 
-# (menu_item_id, size_id, unit_price) mirrors demo/seed_demo.sql exactly.
+# (menu_item_id, size_id, unit_price, popularity weight) mirrors seed prices.
 MENU = [
-    (101, 1, 16.99), (102, 1, 14.99), (103, 2, 11.99), (104, 2, 12.99),
-    (105, 2, 9.99), (106, 2, 8.99), (107, 2, 6.99), (108, 2, 7.99),
+    (101, 1, Decimal("16.99"), 22), (102, 1, Decimal("14.99"), 14),
+    (103, 2, Decimal("11.99"), 12), (104, 2, Decimal("12.99"), 10),
+    (105, 2, Decimal("9.99"), 16), (106, 2, Decimal("8.99"), 8),
+    (107, 2, Decimal("6.99"), 9), (108, 2, Decimal("7.99"), 9),
 ]
+ITEMS = [m[0] for m in MENU]
+WEIGHTS = [m[3] for m in MENU]
+BY_ID = {m[0]: m for m in MENU}
 WINGS = 105  # item-coupon promotion 102 applies only to this item
+STAGES = ["MAKING", "BAKING", "PREPARING", "ON_THE_WAY"]
+
+
+def money(x: Decimal) -> Decimal:
+    return x.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def customer_pool(rng: random.Random, n_customers: int, cust_base: int) -> list[int]:
+    """Weighted customer pool implementing the documented behaviour mix.
+
+    rng.choices over the pool picks frequent customers more often:
+    one-time 35% (weight 1, capped ~1 order), occasional 30% (w2),
+    regular 20% (w6), loyal 10% (w20), high-value 5% (w40). Customers are
+    shuffled within groups so IDs carry no group signal.
+    """
+    groups = [(0.35, 1), (0.30, 2), (0.20, 6), (0.10, 20), (0.05, 40)]
+    pool: list[int] = []
+    remaining = n_customers
+    for idx, (share, weight) in enumerate(groups):
+        count = remaining if idx == len(groups) - 1 else round(n_customers * share)
+        remaining -= count
+        start = cust_base + sum(round(n_customers * s) for s, _ in groups[:idx])
+        members = list(range(start, start + count))
+        rng.shuffle(members)
+        pool += members * weight
+    rng.shuffle(pool)
+    return pool
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--orders", type=int, default=100_000)
-    ap.add_argument("--customers", type=int, default=2_000)
+    ap.add_argument("--customers", type=int, default=10_000)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--out", default="demo/scale_load.sql")
     args = ap.parse_args()
@@ -42,16 +86,19 @@ def main() -> None:
 
     start = datetime(2025, 1, 1)
     span_days = 730  # 2025-01-01 .. 2026-12-31
-    order_base, line_base, pay_base = 100_000, 100_000, 100_000
+    order_base, line_base, pay_base, status_base = 100_000, 100_000, 100_000, 100_000
     cust_base = 1001
+    pool = customer_pool(rng, args.customers, cust_base)
 
     lines: list[str] = [
         "-- GENERATED by demo/scale_generate.py -- fictional scale data, do not commit.",
         "-- Load after sql/Papa_Georgios.sql + demo/seed_demo.sql (menu/promos 101+).",
         "USE pg_restaurant;",
-        "SET FOREIGN_KEY_CHECKS=0;",
+        "-- Widen seeded promos 101-103 to the full 2-year span BEFORE inserting",
+        "-- promo rows, so attach rates are not confounded into Oct 2026.",
+        "UPDATE promotion SET start_date='2025-01-01', end_date='2026-12-31' WHERE promotion_id IN (101,102,103);",
+        "-- Foreign-key checks intentionally ON: dependency-ordered load.",
     ]
-    # Synthetic customers (repeat behaviour emerges from random reuse).
     lines.append("INSERT INTO customer VALUES " + ",".join(
         f"({cust_base + i},'Scale Customer {i + 1}')" for i in range(args.customers)) + ";")
 
@@ -60,11 +107,13 @@ def main() -> None:
     promo_rows: list[str] = []
     line_promo_rows: list[str] = []
     pay_rows: list[str] = []
+    status_rows: list[str] = []
     lid = line_base
+    sid = status_base
 
     for n in range(args.orders):
         oid = order_base + n
-        cust = cust_base + rng.randrange(args.customers)
+        cust = rng.choice(pool)
         # Bimodal hours: lunch rush 11-14, dinner rush 17-21, tails elsewhere.
         r = rng.random()
         if r < 0.35:
@@ -75,38 +124,49 @@ def main() -> None:
             hour = rng.randint(14, 16)
         else:
             hour = rng.choice([10, 21, 22, 23])
-        ts = start + timedelta(days=rng.randrange(span_days), hours=hour,
+        day_offset = rng.randrange(span_days)
+        # Weekend uplift: Sat/Sun draws get a second chance to land later.
+        if (start + timedelta(days=day_offset)).weekday() >= 5 and rng.random() < 0.5:
+            day_offset = rng.randrange(span_days)
+        ts = start + timedelta(days=day_offset, hours=hour,
                                minutes=rng.randrange(60), seconds=rng.randrange(60))
         order_rows.append(f"({oid},{cust},'{ts:%Y-%m-%d %H:%M:%S}')")
 
         nlines = rng.choices([1, 2, 3, 4], weights=[35, 40, 18, 7])[0]
-        gross = 0.0
-        picked = rng.sample(MENU, k=min(nlines, len(MENU)))
+        gross = Decimal("0")
+        picked: list[int] = []
+        while len(picked) < min(nlines, len(MENU)):
+            item = rng.choices(ITEMS, weights=WEIGHTS)[0]
+            if item not in picked:
+                picked.append(item)
         wings_line_id = None
-        for item, size, price in picked:
+        for item in picked:
+            _, size, price, _ = BY_ID[item]
             qty = rng.choices([1, 2, 3], weights=[70, 25, 5])[0]
             lid += 1
-            line_rows.append(f"({lid},{oid},{item},{size},{qty},{price:.2f})")
-            gross += qty * price
+            line_rows.append(f"({lid},{oid},{item},{size},{qty},{price})")
+            gross += price * qty
             if item == WINGS:
                 wings_line_id = lid
-        discount = 0.0
+        discount = Decimal("0.00")
         p = rng.random()
-        # Promos 101-103 exist only 2026-10-01..2026-10-31 (seed window).
-        promo_window = (ts.year == 2026 and ts.month == 10)
-        if promo_window and p < 0.12:
-            discount = round(gross * 0.10, 2)  # promo 101: 10% whole order
-            promo_rows.append(f"({oid},101,{discount:.2f})")
-        elif promo_window and p < 0.20:
-            discount = round(gross * 0.05, 2)  # promo 103: 5% manager special
-            promo_rows.append(f"({oid},103,{discount:.2f})")
-        elif promo_window and wings_line_id is not None and p < 0.30:
-            discount = 2.00  # promo 102: $2 off the wings line
-            line_promo_rows.append(f"({wings_line_id},102,{discount:.2f})")
-        due = round(gross - discount, 2)
+        if p < 0.12:
+            discount = money(gross * Decimal("0.10"))  # promo 101: 10% whole order
+            promo_rows.append(f"({oid},101,{discount})")
+        elif p < 0.20:
+            discount = money(gross * Decimal("0.05"))  # promo 103: 5% manager special
+            promo_rows.append(f"({oid},103,{discount})")
+        elif wings_line_id is not None and p < 0.30:
+            discount = Decimal("2.00")  # promo 102: $2 off the wings line
+            line_promo_rows.append(f"({wings_line_id},102,{discount})")
+        due = money(gross - discount)
         method = rng.choices(["CREDIT_CARD", "CASH", "CHECK"], weights=[70, 25, 5])[0]
         pay_ts = ts + timedelta(minutes=rng.randint(5, 45))
-        pay_rows.append(f"({pay_base + n},{oid},'{method}',{due:.2f},'{pay_ts:%Y-%m-%d %H:%M:%S}')")
+        pay_rows.append(f"({pay_base + n},{oid},'{method}',{due},'{pay_ts:%Y-%m-%d %H:%M:%S}')")
+        for stage_idx, stage in enumerate(STAGES):
+            sid += 1
+            sts = ts + timedelta(minutes=10 * (stage_idx + 1))
+            status_rows.append(f"({sid},{oid},'{stage}','{sts:%Y-%m-%d %H:%M:%S}')")
 
     def batched(table: str, rows: list[str], per: int = 1000) -> list[str]:
         out = []
@@ -119,13 +179,14 @@ def main() -> None:
     lines += batched("order_promotion", promo_rows)
     lines += batched("order_line_promotion", line_promo_rows)
     lines += batched("payment", pay_rows)
-    lines.append("SET FOREIGN_KEY_CHECKS=1;")
-    lines.append(f"-- orders={args.orders} lines={len(line_rows)} promos={len(promo_rows)} line_promos={len(line_promo_rows)} payments={len(pay_rows)} seed={args.seed}")
+    lines += batched("order_status_update", status_rows)
+    lines.append(f"-- orders={args.orders} lines={len(line_rows)} promos={len(promo_rows)} line_promos={len(line_promo_rows)} payments={len(pay_rows)} status={len(status_rows)} seed={args.seed}")
 
     with open(args.out, "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
     print(f"wrote {args.out}: orders={args.orders} lines={len(line_rows)} "
-          f"promos={len(promo_rows)} payments={len(pay_rows)} customers={args.customers} seed={args.seed}")
+          f"promos={len(promo_rows)} line_promos={len(line_promo_rows)} payments={len(pay_rows)} "
+          f"status={len(status_rows)} customers={args.customers} seed={args.seed}")
 
 
 if __name__ == "__main__":
