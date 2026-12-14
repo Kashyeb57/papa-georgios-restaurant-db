@@ -25,7 +25,7 @@ INSERT INTO promotion VALUES (1,'10% off order','WHOLE_ORDER','WHOLE_ORDER_DISCO
 INSERT INTO promotion_item VALUES (2,3);
 
 INSERT INTO loyalty_membership VALUES (1,1,95),(2,2,10);
-CREATE TABLE test_result (n INT AUTO_INCREMENT PRIMARY KEY, test VARCHAR(80), expected VARCHAR(16), actual VARCHAR(16), result VARCHAR(4), detail VARCHAR(500));
+CREATE TABLE test_result (n INT AUTO_INCREMENT PRIMARY KEY, test VARCHAR(80), expected VARCHAR(32), actual VARCHAR(32), result VARCHAR(4), detail VARCHAR(500));
 DELIMITER $$
 CREATE PROCEDURE try_case(IN p_test VARCHAR(80), IN p_sql TEXT, IN p_should_pass BOOLEAN)
 BEGIN
