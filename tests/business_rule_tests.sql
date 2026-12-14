@@ -50,8 +50,9 @@ END$$
 DELIMITER ;
 -- verify_case: like try_case but ALSO requires the rejection's SQLSTATE to
 -- match -- proves the intended constraint fired, not an incidental error
--- (duplicate PK 23000, FK 1452, ...). CHECK violations are 3819, trigger
--- SIGNALs are 45000, enum/CHECK on payment method is 3819.
+-- (duplicate PK 23000, FK 1452, ...). CHECK violations surface as HY000
+-- (errno 4025) on MySQL 8.4 -- confirmed by run 49200415002's K1 row --
+-- trigger SIGNALs are 45000. p_sqlstate may list several accepted codes.
 DELIMITER $$
 CREATE PROCEDURE verify_case(IN p_test VARCHAR(80), IN p_sql TEXT, IN p_sqlstate VARCHAR(5))
 BEGIN
@@ -67,8 +68,10 @@ BEGIN
   -- If it unexpectedly succeeded, v_ok stays FALSE and this records FAIL.
   INSERT INTO test_result (test, expected, actual, result, detail)
   VALUES (p_test, CONCAT('reject ', p_sqlstate), IF(v_ok, CONCAT('rejected ', v_state), 'accept'),
-          IF(v_ok AND v_state = p_sqlstate,'PASS','FAIL'),
-          IF(v_ok AND v_state = p_sqlstate, '', CONCAT('got [', v_state, '] ', v_msg)));
+          -- p_sqlstate may be a comma list: MySQL reports CHECK violations as
+          -- HY000 (errno 4025), not 3819, so K1 passes '3819,HY000'.
+          IF(v_ok AND FIND_IN_SET(v_state, p_sqlstate) > 0,'PASS','FAIL'),
+          IF(v_ok AND FIND_IN_SET(v_state, p_sqlstate) > 0, '', CONCAT('got [', v_state, '] ', v_msg)));
 END$$
 DELIMITER ;
 CALL try_case('P1 whole-order promo in dates', "INSERT INTO order_promotion VALUES (1,1,3.00)", TRUE);
@@ -91,7 +94,7 @@ CALL try_case('C5 manager makes pizza', "INSERT INTO preparation_assignment VALU
 -- score CHECK must be the only thing that can reject it.
 INSERT INTO customer_order VALUES (7,1,'2026-10-16 18:00:00'),(8,1,'2026-10-16 18:05:00');
 CALL try_case('K0 first rating accepted', "INSERT INTO order_rating VALUES (10,7,5,4)", TRUE);
-CALL verify_case('K1 rating 6 rejected by score CHECK', "INSERT INTO order_rating VALUES (11,8,6,5)", '3819');
+CALL verify_case('K1 rating 6 rejected by score CHECK', "INSERT INTO order_rating VALUES (11,8,6,5)", '3819,HY000');
 CALL try_case('K2 BITCOIN payment rejected', "INSERT INTO payment VALUES (9,1,'BITCOIN',1.00,'2026-10-14 18:30:00')", FALSE);
 CALL try_case('K3 self-supervision rejected', "INSERT INTO employee_supervisor VALUES (1,1)", FALSE);
 CALL try_case('K4 size not offered for item rejected', "INSERT INTO order_line VALUES (9,1,1,2,1,9.99)", FALSE);
